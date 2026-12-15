@@ -8,6 +8,8 @@ MCP was designed to give AI applications a universal interface to external servi
 
 An AI model is merely one possible consumer of the protocol. A conventional website, mobile application, desktop application, game engine or enterprise application can also act as an MCP host. We are proposing to repurpose the infrastructure being developed for AI interoperability into a universal service connectivity and authorization framework for conventional software.
 
+<img width="1536" height="1024" alt="image" src="https://github.com/user-attachments/assets/5b388860-f66d-4409-8164-468d82f00899" />
+
 ## Automatic discovery
 
 Instead of a developer manually configuring every authorization endpoint, the application could discover the authorization requirements from the MCP server itself.

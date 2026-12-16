@@ -253,7 +253,7 @@ export class Multipass {
         resource,
       });
 
-      const callbackPromise = callbackServer.waitForCallback(120000);
+      const callbackPromise = callbackServer.waitForCallback(600000);
       void callbackPromise.catch(() => undefined);
       await authorizeHook(authorizationUrl);
       const callbackParams = await callbackPromise;

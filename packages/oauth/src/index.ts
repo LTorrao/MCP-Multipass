@@ -368,7 +368,7 @@ export async function startLoopbackCallbackServer(options: LoopbackCallbackOptio
 
   return {
     redirectUri,
-    waitForCallback(timeoutMs = 120000): Promise<Record<string, string>> {
+    waitForCallback(timeoutMs = 600000): Promise<Record<string, string>> {
       if (callbackResult) return Promise.resolve(callbackResult);
       if (waiter) {
         return new Promise<Record<string, string>>((resolve, reject) => {

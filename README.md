@@ -23,6 +23,53 @@ MCP Multipass is at **Phase 0 (concept formalization)** moving into an MVP sprin
 
 The submission is a **working MVP demo and public repository**. The demo video is the primary presentation; the repository must be reproducible locally without a hosted service.
 
+## Run the MVP locally
+
+Requirements: Node.js v24+ (no `npm install` needed — the TypeScript code has zero external dependencies), the .NET 9/10 SDK for the C# sample, and Unreal Engine 5.7 for the Unreal sample. All commands run from the repository root.
+
+### TypeScript web sample — proves all six criteria
+
+```bash
+# Optional deterministic MCP server (no auth)
+node examples/custom-mcp-server/src/server.ts
+
+# The web sample: open http://127.0.0.1:8800
+node examples/web-sample/src/server.ts
+```
+
+In the browser: connect the local server by URL, use the GitHub/Notion presets, add any compatible MCP server by URL, list and call tools. For live GitHub authorization, create a GitHub OAuth App (callback `http://127.0.0.1:8765/callback`) and put `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` in `examples/web-sample/.env.local` (see `examples/web-sample/README.md`; the file is gitignored). Notion uses dynamic client registration — no credentials to configure.
+
+### C# sample (.NET native SDK)
+
+```bash
+# Start the local custom MCP server first (command above), then:
+dotnet run --project examples/dotnet-sample/DotnetSample.csproj -- --url http://127.0.0.1:8786/mcp --no-browser --message "hello from dotnet"
+```
+
+See `examples/dotnet-sample/README.md` for GitHub/Notion/generic-URL options.
+
+### Unreal Engine 5.7 sample
+
+```bash
+# Build (from the repository root)
+"C:/Program Files/Epic Games/UE_5.7/Engine/Build/BatchFiles/Build.bat" UnrealSampleEditor Win64 Development -project="X:/MCP-Multipass/examples/unreal-sample/UnrealSample.uproject" -waitmutex
+
+# Headless smoke run against the local custom MCP server
+"C:/Program Files/Epic Games/UE_5.7/Engine/Binaries/Win64/UnrealEditor.exe" "X:/MCP-Multipass/examples/unreal-sample/UnrealSample.uproject" -game -nullrhi -nosound -stdout -unattended -log -mcpsmoketest=http://127.0.0.1:8786/mcp
+```
+
+Expected: `MCP SMOKE TEST PASS: 3 tools; echo -> hello from unreal`. See `examples/unreal-sample/README.md` and `packages/unreal-plugin/README.md`.
+
+### Tests and smoke checks
+
+```bash
+node --test examples/web-sample/test/*.test.ts              # web sample tests
+dotnet run --project packages/sdk-dotnet/tests/McpMultipass.Sdk.Tests/McpMultipass.Sdk.Tests.csproj --no-build  # C# SDK tests (build first)
+node packages/sdk-js/scripts/integration.ts                 # SDK end-to-end integration check
+node examples/custom-mcp-server/scripts/smoke.ts            # custom MCP server smoke check
+node tests/fixtures/oauth-test-server/scripts/smoke.ts      # OAuth fixture smoke check
+```
+
 ## What the MVP proves
 
 The first MVP must demonstrate that:

@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MCP Multipass Web Sample</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header>
+      <h1>MCP Multipass Web Sample</h1>
+      <p class="subtitle">
+        A conventional web page connecting to independent MCP servers through one SDK.
+        <strong>No AI model or AI service is involved.</strong>
+      </p>
+    </header>
+
+    <main>
+      <section id="connect-section">
+        <h2>1. Connect MCP servers</h2>
+        <p class="hint">
+          Quick presets pass a profile name to the SDK. The generic form connects any compatible MCP
+          server by URL, with optional pre-registered client data — no provider-specific code.
+        </p>
+        <div id="presets" class="row"></div>
+
+        <form id="connect-form" class="grid-form">
+          <label>
+            MCP server URL
+            <input id="server-url" name="url" type="url" placeholder="http://127.0.0.1:8786/mcp" required />
+          </label>
+          <label>
+            Scopes (optional, space or comma separated)
+            <input id="server-scopes" name="scopes" type="text" placeholder="mcp:tools" />
+          </label>
+          <label>
+            Resource (optional)
+            <input id="server-resource" name="resource" type="text" placeholder="https://service.example.com/mcp" />
+          </label>
+          <label>
+            Client ID (optional, pre-registered client)
+            <input id="server-client-id" name="clientId" type="text" autocomplete="off" />
+          </label>
+          <label>
+            Client Secret (optional, sent only to the local backend)
+            <input id="server-client-secret" name="clientSecret" type="password" autocomplete="off" />
+          </label>
+          <button type="submit">Connect by URL</button>
+        </form>
+
+        <div id="auth-panel" class="panel hidden">
+          <h3>Authorization required</h3>
+          <p>
+            Open this authorization URL in your browser, then approve access. This page polls until
+            the local loopback callback completes.
+          </p>
+          <p><a id="auth-link" href="#" target="_blank" rel="noopener noreferrer">Open authorization page</a></p>
+          <p id="auth-status" class="hint"></p>
+        </div>
+        <p id="connect-message" class="message"></p>
+      </section>
+
+      <section id="connections-section">
+        <h2>2. Connected servers and token status</h2>
+        <p class="hint">
+          Tokens stay in the server-side encrypted vault, isolated per connection. The browser only
+          sees whether tokens are stored and refreshable; token values are never returned.
+        </p>
+        <button id="refresh-connections" type="button">Refresh list</button>
+        <div id="connections" class="cards"></div>
+      </section>
+
+      <section id="tools-section">
+        <h2>3. Discover and call MCP tools programmatically</h2>
+        <p class="hint">
+          The page calls <code>tools/list</code> and <code>tools/call</code> directly and renders the
+          returned schemas and results. The application chooses which tool to invoke.
+        </p>
+        <label>
+          Connection
+          <select id="tool-connection"></select>
+        </label>
+        <button id="list-tools" type="button">List tools</button>
+        <div id="tools" class="cards"></div>
+
+        <form id="call-form" class="grid-form">
+          <label>
+            Tool name
+            <input id="tool-name" name="tool" type="text" placeholder="echo" required />
+          </label>
+          <label class="wide">
+            Arguments (JSON object)
+            <textarea id="tool-arguments" name="arguments" rows="4">{}</textarea>
+          </label>
+          <button type="submit">Call tool</button>
+        </form>
+        <h3>Result</h3>
+        <pre id="call-result" class="result"></pre>
+      </section>
+
+      <section id="criteria-section">
+        <h2>MVP criteria demonstrated</h2>
+        <ul>
+          <li>Connect one web page to multiple independent MCP servers (custom, GitHub, Notion).</li>
+          <li>One SDK (<code>@mcp-multipass/sdk-js</code>) handles every authorization flow.</li>
+          <li>No AI model or AI service is involved anywhere in the flow.</li>
+          <li>Discover tools and invoke them programmatically from this page.</li>
+          <li>Store, refresh, and isolate tokens in the encrypted server-side vault.</li>
+          <li>Connect a new compatible MCP server by entering its URL, without provider-specific code.</li>
+        </ul>
+      </section>
+    </main>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

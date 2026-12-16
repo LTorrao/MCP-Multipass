@@ -1,0 +1,438 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { Multipass } from "../../../packages/sdk-js/src/index.ts";
+import type { ConnectOptions, MultipassOptions } from "../../../packages/sdk-js/src/index.ts";
+import { TokenVault } from "../../../packages/token-vault/src/index.ts";
+import type { StoredTokenSet } from "../../../packages/token-vault/src/index.ts";
+
+export interface WebSampleOptions {
+  env?: Record<string, string | undefined>;
+  vaultDir?: string;
+  callbackUrl?: string;
+  publicDir?: string;
+}
+
+interface ConnectionMetadata {
+  id: string;
+  label: string;
+  connectedAt: number;
+}
+
+interface AuthorizationAttempt {
+  id: string;
+  status: "pending" | "connected" | "failed";
+  authorizationUrl?: string;
+  connectionId?: string;
+  error?: string;
+}
+
+interface TokenStatus {
+  stored: boolean;
+  refreshable: boolean;
+  expiresAt: number | null;
+}
+
+class HttpError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "HttpError";
+    this.status = status;
+  }
+}
+
+const MAX_BODY_BYTES = 128 * 1024;
+const STATIC_FILES: Record<string, { file: string; contentType: string }> = {
+  "/": { file: "index.html", contentType: "text/html; charset=utf-8" },
+  "/index.html": { file: "index.html", contentType: "text/html; charset=utf-8" },
+  "/app.js": { file: "app.js", contentType: "text/javascript; charset=utf-8" },
+  "/styles.css": { file: "styles.css", contentType: "text/css; charset=utf-8" },
+};
+
+function jsonResponse(res: ServerResponse, status: number, payload: unknown): void {
+  const body = JSON.stringify(payload);
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "content-length": Buffer.byteLength(body),
+    "cache-control": "no-store",
+  });
+  res.end(body);
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buffer.length;
+    if (total > MAX_BODY_BYTES) {
+      throw new HttpError(413, "Request body too large");
+    }
+    chunks.push(buffer);
+  }
+  const raw = Buffer.concat(chunks).toString("utf8").trim();
+  if (raw.length === 0) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new HttpError(400, "Request body must be valid JSON");
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new HttpError(400, "Request body must be a JSON object");
+  }
+  return parsed as Record<string, unknown>;
+}
+
+function requireString(value: unknown, field: string): string {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw new HttpError(400, `Missing required field: ${field}`);
+  }
+  return value.trim();
+}
+
+function buildClient(body: Record<string, unknown>): { clientId: string; clientSecret?: string } | undefined {
+  if (typeof body.clientId !== "string" || body.clientId.trim().length === 0) return undefined;
+  const client: { clientId: string; clientSecret?: string } = { clientId: body.clientId.trim() };
+  if (typeof body.clientSecret === "string" && body.clientSecret.length > 0) {
+    client.clientSecret = body.clientSecret;
+  }
+  return client;
+}
+
+function buildTarget(body: Record<string, unknown>): string | Record<string, unknown> {
+  const profile = typeof body.profile === "string" ? body.profile.trim() : "";
+  const url = typeof body.url === "string" ? body.url.trim() : "";
+  if (profile.length > 0 && url.length > 0) {
+    throw new HttpError(400, "Provide either profile or url, not both");
+  }
+  if (profile.length > 0) return profile;
+  if (url.length === 0) {
+    throw new HttpError(400, "Provide a profile name or an MCP server URL");
+  }
+  const target: Record<string, unknown> = { url };
+  if (typeof body.name === "string" && body.name.trim().length > 0) target.name = body.name.trim();
+  if (Array.isArray(body.scopes)) target.scopes = body.scopes.map((scope) => String(scope));
+  if (typeof body.resource === "string" && body.resource.trim().length > 0) target.resource = body.resource.trim();
+  if (typeof body.registration === "string" && body.registration.trim().length > 0) {
+    target.registration = body.registration.trim();
+  }
+  const client = buildClient(body);
+  if (client) target.client = client;
+  return target;
+}
+
+export class WebSampleApp {
+  readonly multipass: Multipass;
+  readonly vault: TokenVault;
+  readonly env: Record<string, string | undefined>;
+  readonly publicDir: string;
+  readonly metadata: Map<string, ConnectionMetadata>;
+  readonly attempts: Map<string, AuthorizationAttempt>;
+
+  constructor(options: WebSampleOptions = {}) {
+    this.env = options.env ?? process.env;
+    const vaultDir = options.vaultDir ?? this.env.WEB_SAMPLE_VAULT_DIR ?? join(homedir(), ".mcp-multipass", "web-sample");
+    this.vault = new TokenVault({
+      keyFilePath: join(vaultDir, "vault.key"),
+      vaultFilePath: join(vaultDir, "vault.json"),
+    });
+    const multipassOptions: MultipassOptions = {
+      appName: "MCP Multipass Web Sample",
+      vault: this.vault,
+      env: this.env,
+      allowLoopback: true,
+    };
+    if (options.callbackUrl !== undefined) multipassOptions.callbackUrl = options.callbackUrl;
+    this.multipass = new Multipass(multipassOptions);
+    this.publicDir = options.publicDir ?? fileURLToPath(new URL("../public/", import.meta.url));
+    this.metadata = new Map();
+    this.attempts = new Map();
+  }
+
+  async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    try {
+      const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "127.0.0.1"}`);
+      const method = req.method ?? "GET";
+
+      if (method === "GET" && url.pathname === "/health") {
+        jsonResponse(res, 200, {
+          status: "ok",
+          service: "mcp-multipass-web-sample",
+          aiInvolved: false,
+        });
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/profiles") {
+        jsonResponse(res, 200, this._profilesPayload());
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/connections") {
+        const connections = [];
+        for (const id of this.metadata.keys()) {
+          connections.push(await this._describeConnection(id));
+        }
+        jsonResponse(res, 200, { connections });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/connections") {
+        const body = await readJsonBody(req);
+        const payload = await this._connect(body);
+        jsonResponse(res, 200, payload);
+        return;
+      }
+
+      if (method === "GET" && url.pathname.startsWith("/api/authorizations/")) {
+        const attemptId = decodeURIComponent(url.pathname.slice("/api/authorizations/".length));
+        const attempt = this.attempts.get(attemptId);
+        if (!attempt) {
+          jsonResponse(res, 404, { error: `Unknown authorization attempt: ${attemptId}` });
+          return;
+        }
+        const payload: Record<string, unknown> = {
+          attemptId: attempt.id,
+          status: attempt.status,
+        };
+        if (attempt.authorizationUrl !== undefined) payload.authorizationUrl = attempt.authorizationUrl;
+        if (attempt.connectionId !== undefined) payload.connectionId = attempt.connectionId;
+        if (attempt.error !== undefined) payload.error = attempt.error;
+        if (attempt.status === "connected" && attempt.connectionId !== undefined) {
+          payload.connection = await this._describeConnection(attempt.connectionId);
+        }
+        jsonResponse(res, 200, payload);
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/tools/list") {
+        const body = await readJsonBody(req);
+        const connection = requireString(body.connection, "connection");
+        const tools = await this.multipass.tools.list(connection);
+        jsonResponse(res, 200, { connection, tools });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/tools/call") {
+        const body = await readJsonBody(req);
+        const connection = requireString(body.connection, "connection");
+        const tool = requireString(body.tool, "tool");
+        const args = body.arguments === undefined ? {} : body.arguments;
+        if (typeof args !== "object" || args === null || Array.isArray(args)) {
+          throw new HttpError(400, "arguments must be a JSON object");
+        }
+        const result = await this.multipass.tools.call(connection, tool, args as Record<string, unknown>);
+        jsonResponse(res, 200, { connection, tool, result });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/connections/refresh") {
+        const body = await readJsonBody(req);
+        const connection = requireString(body.connection, "connection");
+        await this.multipass.refresh(connection);
+        jsonResponse(res, 200, {
+          status: "refreshed",
+          connection,
+          tokenStatus: await this._tokenStatus(connection),
+        });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/disconnect") {
+        const body = await readJsonBody(req);
+        const connection = requireString(body.connection, "connection");
+        const clearTokens = body.clearTokens !== false;
+        await this.multipass.disconnect(connection);
+        this.metadata.delete(connection);
+        if (clearTokens) {
+          try {
+            await this.vault.deleteTokens(connection);
+          } catch {
+            // Best effort cleanup; disconnection still succeeds.
+          }
+        }
+        jsonResponse(res, 200, { status: "disconnected", connection });
+        return;
+      }
+
+      if (method === "GET" && Object.prototype.hasOwnProperty.call(STATIC_FILES, url.pathname)) {
+        const entry = STATIC_FILES[url.pathname]!;
+        const content = await readFile(resolve(this.publicDir, entry.file));
+        res.writeHead(200, {
+          "content-type": entry.contentType,
+          "content-length": content.length,
+          "cache-control": "no-store",
+        });
+        res.end(content);
+        return;
+      }
+
+      jsonResponse(res, 404, { error: `No route for ${method} ${url.pathname}` });
+    } catch (error) {
+      if (error instanceof HttpError) {
+        jsonResponse(res, error.status, { error: error.message });
+        return;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      if (res.headersSent) {
+        res.end();
+        return;
+      }
+      const status = /not connected|invalid|missing|unsupported|required|disallowed|protocol|endpoint/i.test(message)
+        ? 400
+        : 500;
+      jsonResponse(res, status, { error: message });
+    }
+  }
+
+  _profilesPayload(): Record<string, unknown> {
+    const localUrl = this.env.LOCAL_MCP_URL ?? "http://127.0.0.1:8786/mcp";
+    const githubConfigured = Boolean(this.env.GITHUB_CLIENT_ID && this.env.GITHUB_CLIENT_SECRET);
+    return {
+      aiInvolved: false,
+      profiles: [
+        {
+          id: "local-custom",
+          label: "Local custom MCP server",
+          kind: "url",
+          url: localUrl,
+        },
+        {
+          id: "github",
+          label: "GitHub",
+          kind: "profile",
+          profile: "github",
+          configured: githubConfigured,
+        },
+        {
+          id: "notion",
+          label: "Notion",
+          kind: "profile",
+          profile: "notion",
+          configured: true,
+        },
+      ],
+    };
+  }
+
+  async _connect(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const target = buildTarget(body);
+    const attemptId = randomUUID();
+    let settleAuthorize: ((info: { authorizationUrl: string }) => void) | null = null;
+    const authorizeReady = new Promise<{ authorizationUrl: string }>((resolve) => {
+      settleAuthorize = resolve;
+    });
+
+    const options: ConnectOptions = {};
+    if (typeof body.connectionId === "string" && body.connectionId.trim().length > 0) {
+      options.connectionId = body.connectionId.trim();
+    }
+    if (Array.isArray(body.scopes)) options.scopes = body.scopes.map((scope) => String(scope));
+    if (typeof body.resource === "string" && body.resource.trim().length > 0) options.resource = body.resource.trim();
+    const client = buildClient(body);
+    if (client) options.client = client;
+
+    const label =
+      typeof body.profile === "string" && body.profile.trim().length > 0
+        ? body.profile.trim()
+        : typeof body.url === "string" && body.url.trim().length > 0
+          ? body.url.trim()
+          : "connection";
+
+    options.authorize = async (authorizationUrl: string) => {
+      this.attempts.set(attemptId, {
+        id: attemptId,
+        status: "pending",
+        authorizationUrl,
+      });
+      settleAuthorize?.({ authorizationUrl });
+    };
+
+    const connectPromise = this.multipass
+      .connect(target as Parameters<Multipass["connect"]>[0], options)
+      .then(async (connectionId) => {
+        this.metadata.set(connectionId, {
+          id: connectionId,
+          label,
+          connectedAt: Date.now(),
+        });
+        const attempt = this.attempts.get(attemptId);
+        if (attempt) {
+          attempt.status = "connected";
+          attempt.connectionId = connectionId;
+        }
+        return connectionId;
+      })
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        const attempt = this.attempts.get(attemptId);
+        if (attempt) {
+          attempt.status = "failed";
+          attempt.error = message;
+        } else {
+          this.attempts.set(attemptId, { id: attemptId, status: "failed", error: message });
+        }
+        throw error;
+      });
+    void connectPromise.catch(() => undefined);
+
+    const outcome = await Promise.race([
+      connectPromise.then(
+        (connectionId) => ({ kind: "connected" as const, connectionId }),
+        (error: unknown) => ({ kind: "error" as const, error }),
+      ),
+      authorizeReady.then((info) => ({ kind: "authorization" as const, ...info })),
+    ]);
+
+    if (outcome.kind === "authorization") {
+      return {
+        status: "authorization_required",
+        attemptId,
+        authorizationUrl: outcome.authorizationUrl,
+      };
+    }
+    if (outcome.kind === "error") {
+      const message = outcome.error instanceof Error ? outcome.error.message : String(outcome.error);
+      throw new HttpError(400, message);
+    }
+    return {
+      status: "connected",
+      connectionId: outcome.connectionId,
+      connection: await this._describeConnection(outcome.connectionId),
+    };
+  }
+
+  async _tokenStatus(connectionId: string): Promise<TokenStatus> {
+    let tokens: StoredTokenSet | null = null;
+    try {
+      tokens = await this.vault.getTokens(connectionId);
+    } catch {
+      tokens = null;
+    }
+    return {
+      stored: Boolean(tokens?.access_token),
+      refreshable: Boolean(tokens?.refresh_token),
+      expiresAt: typeof tokens?.expires_at === "number" ? tokens.expires_at : null,
+    };
+  }
+
+  async _describeConnection(connectionId: string): Promise<Record<string, unknown>> {
+    const metadata = this.metadata.get(connectionId);
+    return {
+      id: connectionId,
+      label: metadata?.label ?? connectionId,
+      connectedAt: metadata?.connectedAt ?? null,
+      tokenStatus: await this._tokenStatus(connectionId),
+    };
+  }
+}
+
+export function createWebSampleApp(options: WebSampleOptions = {}): WebSampleApp {
+  return new WebSampleApp(options);
+}

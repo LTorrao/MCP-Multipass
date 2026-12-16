@@ -1,0 +1,240 @@
+// Copyright contributors to the MCP Multipass project (Apache 2.0).
+
+#include "Modules/ModuleManager.h"
+#include "Async/Async.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/Paths.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
+#include "McpHttp.h"
+#include "McpJson.h"
+#include "McpMultipass.h"
+#include "McpProfiles.h"
+
+namespace
+{
+
+FString SmokeVaultFilePath()
+{
+	return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("McpSmokeTest"), TEXT("vault.json"));
+}
+
+FString SmokeKeyFilePath()
+{
+	return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("McpSmokeTest"), TEXT("vault.key"));
+}
+
+} // namespace
+
+/**
+ * Optional headless smoke test. Launch with:
+ *   -mcpsmoketest=<target> [-mcpclientid=<id> [-mcpclientsecret=<secret>]] [-mcpautoapprove]
+ * where <target> is a profile name or MCP server URL. After engine init it runs
+ * Connect -> ListTools -> CallTool("echo") on a background thread. With a pre-registered
+ * client id and -mcpautoapprove it drives the full OAuth 2.1 + PKCE flow (including the
+ * authorization redirect to the loopback callback) and additionally verifies token
+ * refresh and vault reuse across a fresh instance. Logs "MCP SMOKE TEST PASS/FAIL".
+ */
+class FUnrealSampleModule : public FDefaultGameModuleImpl
+{
+public:
+	virtual void StartupModule() override
+	{
+		FString Target;
+		if (FParse::Value(FCommandLine::Get(), TEXT("mcpsmoketest="), Target) && !Target.IsEmpty())
+		{
+			SmokeTarget = Target;
+			FParse::Value(FCommandLine::Get(), TEXT("mcpclientid="), SmokeClientId);
+			FParse::Value(FCommandLine::Get(), TEXT("mcpclientsecret="), SmokeClientSecret);
+			bAutoApprove = FParse::Param(FCommandLine::Get(), TEXT("mcpautoapprove"));
+			FCoreDelegates::OnPostEngineInit.AddRaw(this, &FUnrealSampleModule::RunSmokeTest);
+		}
+	}
+
+	virtual void ShutdownModule() override
+	{
+		FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	}
+
+private:
+	void RunSmokeTest()
+	{
+		UE_LOG(LogTemp, Display, TEXT("MCP SMOKE TEST: starting against %s"), *SmokeTarget);
+
+		const FString Target = SmokeTarget;
+		const FString ClientId = SmokeClientId;
+		const FString ClientSecret = SmokeClientSecret;
+		const bool bAutoApproveLocal = bAutoApprove;
+
+		Async(EAsyncExecution::Thread, [Target, ClientId, ClientSecret, bAutoApproveLocal]()
+		{
+			bool bPass = false;
+			TArray<FString> Failures;
+
+			FMcpMultipassOptions Options;
+			Options.AppName = TEXT("UnrealSample");
+			Options.CallbackTimeoutSeconds = 60.0;
+			Options.VaultFilePath = SmokeVaultFilePath();
+			Options.VaultKeyFilePath = SmokeKeyFilePath();
+			Options.bAutoOpenBrowser = false;
+			Options.OnAuthorizationUrl = [bAutoApproveLocal](const FString& AuthorizationUrl)
+			{
+				UE_LOG(LogTemp, Display, TEXT("MCP SMOKE TEST: authorization URL: %s"), *AuthorizationUrl);
+				if (bAutoApproveLocal)
+				{
+					// Drive the authorization redirect locally: the 302 to the loopback
+					// callback is followed automatically by the engine HTTP stack.
+					FMcpHttpRequest Request;
+					Request.Method = TEXT("GET");
+					Request.Url = AuthorizationUrl;
+					Request.TimeoutSeconds = 30.0f;
+					FMcpHttpResponse Response;
+					FMcpError Error;
+					if (!McpExecuteHttp(Request, Response, Error))
+					{
+						UE_LOG(LogTemp, Error, TEXT("MCP SMOKE TEST: auto-approve request failed: %s"), *Error.ToString());
+					}
+				}
+			};
+
+			const bool bAuthFlow = !ClientId.IsEmpty();
+
+			// Always start the smoke test from a clean scratch vault under Saved/.
+			IFileManager::Get().Delete(*SmokeVaultFilePath());
+			IFileManager::Get().Delete(*SmokeKeyFilePath());
+
+			FMcpMultipass Multipass(Options);
+
+			FMcpConnectionProfile Profile;
+			FMcpError Error;
+			FString ConnectionId;
+			TArray<FMcpTool> Tools;
+			FMcpCallResult Result;
+
+			if (!McpResolveProfile(Target, Profile, Error))
+			{
+				Failures.Add(FString::Printf(TEXT("profile resolution failed: %s"), *Error.ToString()));
+			}
+			else
+			{
+				if (bAuthFlow)
+				{
+					FMcpClientConfig Client;
+					Client.ClientId = ClientId;
+					Client.ClientSecret = ClientSecret;
+					Profile.Client = Client;
+				}
+
+				if (!Multipass.Connect(Profile, ConnectionId, Error, TEXT("smoke")))
+				{
+					Failures.Add(FString::Printf(TEXT("connect failed: %s"), *Error.ToString()));
+				}
+				else
+				{
+					if (!Multipass.ListTools(ConnectionId, Tools, Error))
+					{
+						Failures.Add(FString::Printf(TEXT("tools/list failed: %s"), *Error.ToString()));
+					}
+					else if (!Tools.ContainsByPredicate([](const FMcpTool& Tool) { return Tool.Name == TEXT("echo"); }))
+					{
+						Failures.Add(TEXT("tools/list did not include the 'echo' tool"));
+					}
+					else
+					{
+						TSharedPtr<FJsonObject> Arguments = McpJson::MakeObject();
+						Arguments->SetStringField(TEXT("message"), TEXT("hello from unreal"));
+						if (!Multipass.CallTool(ConnectionId, TEXT("echo"), Arguments, Result, Error))
+						{
+							Failures.Add(FString::Printf(TEXT("tools/call failed: %s"), *Error.ToString()));
+						}
+						else if (Result.bIsError)
+						{
+							Failures.Add(TEXT("tools/call reported an error"));
+						}
+						else
+						{
+							TArray<FString> Parts;
+							for (const FMcpCallResult::FContentBlock& Block : Result.Content)
+							{
+								Parts.Add(Block.Text);
+							}
+							const FString Text = FString::Join(Parts, TEXT("\n"));
+							if (!Text.Contains(TEXT("hello from unreal")))
+							{
+								Failures.Add(FString::Printf(TEXT("echo tool did not return the message: %s"), *Text));
+							}
+						}
+					}
+
+					// Authenticated flow: exercise refresh and encrypted vault reuse.
+					if (bAuthFlow && Failures.Num() == 0)
+					{
+						if (!Multipass.Refresh(ConnectionId, Error))
+						{
+							Failures.Add(FString::Printf(TEXT("refresh failed: %s"), *Error.ToString()));
+						}
+						else if (!Multipass.ListTools(ConnectionId, Tools, Error))
+						{
+							Failures.Add(FString::Printf(TEXT("tools/list after refresh failed: %s"), *Error.ToString()));
+						}
+
+						// A fresh instance sharing the same vault files must reuse the
+						// stored tokens instead of re-running the OAuth flow.
+						bool bReauthorizationHookCalled = false;
+						FMcpMultipassOptions ReuseOptions;
+						ReuseOptions.AppName = TEXT("UnrealSample");
+						ReuseOptions.VaultFilePath = SmokeVaultFilePath();
+						ReuseOptions.VaultKeyFilePath = SmokeKeyFilePath();
+						ReuseOptions.bAutoOpenBrowser = false;
+						ReuseOptions.OnAuthorizationUrl = [&bReauthorizationHookCalled](const FString&)
+						{
+							bReauthorizationHookCalled = true;
+						};
+
+						FMcpMultipass ReuseMultipass(ReuseOptions);
+						FString ReuseConnectionId;
+						TArray<FMcpTool> ReuseTools;
+						if (!ReuseMultipass.Connect(Profile, ReuseConnectionId, Error, TEXT("smoke")))
+						{
+							Failures.Add(FString::Printf(TEXT("vault-reuse connect failed: %s"), *Error.ToString()));
+						}
+						else if (bReauthorizationHookCalled)
+						{
+							Failures.Add(TEXT("vault-reuse connect re-ran the OAuth flow instead of using stored tokens"));
+						}
+						else if (!ReuseMultipass.ListTools(ReuseConnectionId, ReuseTools, Error))
+						{
+							Failures.Add(FString::Printf(TEXT("vault-reuse tools/list failed: %s"), *Error.ToString()));
+						}
+						else
+						{
+							ReuseMultipass.Disconnect(ReuseConnectionId);
+						}
+					}
+				}
+			}
+
+			const bool bOk = Failures.Num() == 0;
+			FString EchoText;
+			if (Result.Content.Num() > 0)
+			{
+				EchoText = Result.Content[0].Text;
+			}
+			const FString Message = bOk
+				? FString::Printf(TEXT("%d tools; echo -> %s"), Tools.Num(), *EchoText)
+				: FString::Join(Failures, TEXT(" | "));
+			AsyncTask(ENamedThreads::GameThread, [bOk, Message]()
+			{
+				UE_LOG(LogTemp, Display, TEXT("MCP SMOKE TEST %s: %s"), bOk ? TEXT("PASS") : TEXT("FAIL"), *Message);
+				FPlatformMisc::RequestExit(false);
+			});
+		});
+	}
+
+	FString SmokeTarget;
+	FString SmokeClientId;
+	FString SmokeClientSecret;
+	bool bAutoApprove = false;
+};
+
+IMPLEMENT_PRIMARY_GAME_MODULE(FUnrealSampleModule, UnrealSample, "UnrealSample");

@@ -1,0 +1,22 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "5.7",
+	"Category": "",
+	"Description": "Minimal Unreal Engine sample that connects to an MCP server through the MCPMultipass plugin.",
+	"Modules": [
+		{
+			"Name": "UnrealSample",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "MCPMultipass",
+			"Enabled": true
+		}
+	],
+	"AdditionalPluginDirectories": [
+		"../../packages"
+	]
+}

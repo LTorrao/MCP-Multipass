@@ -1,0 +1,20 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1.0",
+	"FriendlyName": "MCP Multipass",
+	"Description": "AI-independent MCP client and OAuth 2.1 authorization (PKCE, loopback callback, encrypted token vault) for Unreal Engine.",
+	"Category": "Connectivity",
+	"CreatedBy": "MCP Multipass",
+	"CreatedByURL": "https://github.com/mcp-multipass/mcp-multipass",
+	"CanContainContent": false,
+	"IsBetaVersion": true,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "MCPMultipass",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	]
+}

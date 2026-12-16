@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>McpMultipass.DotnetSample</AssemblyName>
+    <RootNamespace>McpMultipass.Sample</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\packages\sdk-dotnet\src\McpMultipass.Sdk\McpMultipass.Sdk.csproj" />
+  </ItemGroup>
+
+</Project>

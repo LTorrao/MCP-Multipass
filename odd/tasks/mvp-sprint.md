@@ -1,0 +1,82 @@
+# MCP Multipass — MVP sprint
+
+Feature: deliver the MCP Multipass MVP and submission package by the internal ready-by target. Source brief: `README.md` (rewritten as the crisp starting prompt). Specs quote the user's exact words verbatim.
+
+## Specs
+
+S1 — Submission package and deadline.
+"Working MVP demo + public repo"
+"Video + repo"
+"my deadline is Sunday, December 20, 2026 at 11:59 PM PST (Monday, December 21 at 07:59 UTC) but I need to have my submission ready sooner, so that I do not miss the deadline, please."
+Internal ready-by target chosen by the user: "Sat Dec 19, 12:00 PST" ("One day of buffer before the deadline").
+
+S2 — README as the starting prompt.
+"the text in README.md to be the staring prompt"
+README treatment chosen by the user: "Rewrite as crisp project brief" ("Fix duplication, voice, and ambiguities; make README the authoritative starting spec").
+
+S3 — The six MVP criteria (verbatim from the README starting prompt):
+1. A conventional website can connect to multiple independent MCP servers.
+2. The same SDK handles their authorization flows.
+3. No AI model or AI service is involved.
+4. The website can discover and invoke MCP tools programmatically.
+5. Tokens are stored, refreshed and isolated securely.
+6. A compatible new MCP server can be connected by providing its URL, without writing provider-specific integration code.
+
+S4 — Sprint scope and sample usage projects.
+"MVP with sample usage projects (one for web like typescript, one for c++ unreal game, one for c#app, etc)"
+"Exactly 3: web, C#, Unreal" — "TypeScript web app, C# app, Unreal C++ game — all three connect, authorize, list and call tools"
+"Native SDK per language"
+Native scope chosen by the user: "Accept recommended split":
+- TypeScript reference SDK: full six MVP criteria (MCP transport, OAuth discovery, dynamic client registration where supported, pre-registered fallback, PKCE, token vault, refresh, tools list/call).
+- C# SDK + sample: core subset (connect to server URL, OAuth 2.1 authorization code + PKCE with pre-registered client, token storage and refresh, tools list/call natively in .NET).
+- C++ Unreal plugin + sample: minimal credible subset (connect, OAuth PKCE with pre-registered client, token storage and refresh, tools list/call using Unreal HTTP/JSON modules, loopback callback).
+Definition of "compatible MCP server" (S3.6): an MCP server reachable over Streamable HTTP that either requires no authorization, advertises OAuth protected-resource metadata resolving to an authorization server with a supported client registration method, or accepts a pre-registered OAuth client configured for that server; no provider-specific code is written for it.
+
+S5 — Interoperability targets.
+"Both GitHub + MCP-native"
+GitHub path: "GitHub OAuth App (recommended)" ("You create a GitHub OAuth App (Client ID + Secret + loopback callback) and we run the real OAuth flow").
+MCP-native service: "Notion" ("Notion remote MCP server (I have a Notion account)").
+Plus the local custom MCP server used for deterministic testing.
+
+S6 — Repository layout.
+"Monorepo as proposed" ("packages/*, examples/*, tests/* in this repo as README proposes").
+
+S7 — Technical environment observed.
+Node v24.15.0, npm 11.12.1; .NET SDK 9.0.320 and 10.0.403; Unreal Engine 5.7 at `C:/Program Files/Epic Games/UE_5.7`; Python 3.14.4; git 2.52.0. No standalone `g++`, `cl`, or `cmake` on PATH (Unreal bundles its own toolchain; verify the C++ build path).
+
+S8 — Interactive browser steps.
+"Yes, now" — "I can create app registrations and log in / grant consent in a browser right away".
+
+## Tasks
+
+T1 | S2 | inline | Phase 0 docs: `docs/ARCHITECTURE.md`, `docs/SPECIFICATION.md`, `docs/SECURITY_MODEL.md`, `docs/CAPABILITY_SCHEMA.md`, `AGENTS.md`, `DEVLOG.md` | commit: 5acb95e
+T2 | S3, S4 | worker | TypeScript reference SDK: `packages/core`, `packages/mcp-client`, `packages/oauth`, `packages/discovery`, `packages/token-vault`, `packages/sdk-js` | commit: 7ecf91a
+T3 | S3, S5 | inline | Local custom MCP server + local OAuth test fallback for deterministic tests | commit: 186662d
+T4 | S3, S4, S5 | worker | TypeScript web sample proving all six criteria end-to-end against GitHub, Notion, and the custom server | commit: pending
+T5 | S5, S8 | inline | Verify GitHub and Notion MCP endpoints/auth; guide OAuth App registration and interactive consent | commit: pending
+T6 | S4 | worker | C# SDK (core subset) + C# sample app | commit: pending
+T7 | S4 | worker | C++ Unreal plugin (minimal subset) + Unreal C++ sample game | commit: pending
+T8 | S3, S4 | worker | Tests: unit, integration, conformance, interoperability, security | commit: pending
+T9 | S1, S2 | inline | README run instructions and final docs | commit: pending
+T10 | S1 | inline | Record demo video; verify submission-ready state by Sat Dec 19 12:00 PST | commit: pending
+
+## Log
+
+L1 — User's original request verbatim:
+"I would like to start this MCP-Multipass ODD project. I want the text in README.md to be the staring prompt, however I am not sure if the text is already in a good state for starting. Could you please ask me all necessary questions and make all necessary changes before we start to ODD? Aditional information: my deadline is Sunday, December 20, 2026 at 11:59 PM PST (Monday, December 21 at 07:59 UTC) but I need to have my submission ready sooner, so that I do not miss the deadline, please."
+
+L2 — Decisions, round 1: submission "Working MVP demo + public repo"; ready-by "Sat Dec 19, 12:00 PST"; deadline scope "MVP with sample usage projects (one for web like typescript, one for c++ unreal game, one for c#app, etc)"; README "Rewrite as crisp project brief".
+
+L3 — Decisions, round 2: non-TypeScript consumption "Native SDK per language"; samples "Exactly 3: web, C#, Unreal"; interoperability "Real OAuth provider + custom"; demo form "Video + repo".
+
+L4 — Decisions, round 3: OAuth provider "Both GitHub + MCP-native"; native parity "Advise me" (recommendation later accepted); credentials "Need guidance"; layout "Monorepo as proposed".
+
+L5 — Decisions, round 4: native scope "Accept recommended split"; MCP-native service "Notion"; GitHub path "GitHub OAuth App (recommended)"; browser access "Yes, now".
+
+L6 — README.md rewritten as crisp project brief (duplicate feasibility table removed, voice normalized, sprint scope/deadline/targets/technical decisions added). ODD tracking opened on feature branch.
+
+L7 — T5 research evidence (verified live via metadata fetches): GitHub remote MCP `https://api.githubcopilot.com/mcp/` (Streamable HTTP); PRM at `https://api.githubcopilot.com/.well-known/oauth-protected-resource/mcp` (AS `https://github.com/login/oauth`; scopes repo, read:org, read:user, user:email, gist, notifications, …); DCR NOT supported → pre-registered GitHub OAuth App client required; AS metadata only at `https://github.com/.well-known/oauth-authorization-server/login/oauth` (non-standard path — plain RFC 8414 insertion 404s); loopback redirect port need not match registered callback; code exchange must be server-side (no CORS preflight); `offline_access` opts into expiring tokens + refresh. Notion MCP `https://mcp.notion.com/mcp`; DCR supported at `https://mcp.notion.com/register` (also CIMD); PKCE S256 mandatory; `resource=https://mcp.notion.com/mcp` required on authorize AND token exchange; scope `default`; validate `iss` and `state`. No Copilot subscription required for GitHub MCP; Notion needs any workspace.
+
+L8 — Evidence: T1 docs written and committed (5acb95e; secret-pattern scan clean; S1-S8 coverage reported). T3 fixtures written test-first (RED exit 1 observed before implementation, GREEN exit 0 after) and committed (186662d); parent re-observed both smoke checks passing (`node examples/custom-mcp-server/scripts/smoke.ts`, `node tests/fixtures/oauth-test-server/scripts/smoke.ts`, both exit 0). Slice boundary: 5 commits on feature/mvp-sprint totaling ~2162 authored lines (README 172588a, root config e1acc2d, ODD tracking 2fa18e6, Phase 0 docs 5acb95e, fixtures 186662d); docs and fixture commits exceed the ~400-line guideline — at publish time consider chained PRs (README brief / Phase 0 docs / test fixtures / SDK work) to protect review focus.
+
+L9 — Evidence: T2 TypeScript reference SDK written test-first by worker (six package test files RED exit 1 ERR_MODULE_NOT_FOUND, then GREEN exit 0); parent re-observed 32/32 unit tests passing across discovery (8), oauth (8), token-vault (5), mcp-client (3), core (6), sdk-js (2) and `node packages/sdk-js/scripts/integration.ts` printing `PASS: MCP Multipass SDK integration check` exit 0. Committed 7ecf91a (3045 lines). Slice boundary: 7 commits, ~5209 authored lines; T2 is one 3045-line unit and exceeds the ~400-line guideline — at publish time split into chained PRs by package group (discovery+oauth / token-vault+mcp-client / core+sdk-js). RDD note: candidate review started while T2 worker was writing untracked files -> intended-untracked selection binding went stale (binding-mismatch, no mutation); review deferred until worktree stable.

@@ -57,7 +57,7 @@ T5 | S5, S8 | inline | Verify GitHub and Notion MCP endpoints/auth; guide OAuth 
 T6 | S4 | worker | C# SDK (core subset) + C# sample app | commit: b701712
 T7 | S4 | worker | C++ Unreal plugin (minimal subset) + Unreal C++ sample game | commit: e40d3e4
 T8 | S3, S4 | worker | Tests: unit, integration, conformance, interoperability, security | commit: pending
-T9 | S1, S2 | inline | README run instructions and final docs | commit: pending
+T9 | S1, S2 | inline | README run instructions and final docs | commit: 7179649
 T10 | S1 | inline | Record demo video; verify submission-ready state by Sat Dec 19 12:00 PST | commit: pending
 
 ## Log
@@ -88,3 +88,5 @@ L11 — Evidence: T4 TypeScript web sample delivered by worker mxqchn68-1-6bcb u
 L12 — Evidence: T6 C# core SDK + console sample delivered by worker mxqchn7s-2-pkk8 under packages/sdk-dotnet and examples/dotnet-sample (17 files, 4584 lines), committed b701712: Streamable HTTP MCP (JSON+SSE), OAuth 2.1 PKCE with pre-registered + dynamic registration, PRM/AS discovery, AES-256-GCM per-connection vault with refresh rotation, profiles, and xUnit-free console test runner (8 tests). No RED captured (greenfield, no prior C# implementation); parent re-observed `dotnet build` exit 0 (0 warnings, 0 errors) and test runner `8/8 tests passed` exit 0. Secret scan clean. Live GitHub/Notion interop not executed (pending T5 credentials/consent).
 
 L13 — Evidence: T7 UE 5.7 plugin + Unreal C++ sample delivered by worker mxqchn91-3-mxrd under packages/unreal-plugin and examples/unreal-sample (38 files, 5414 lines), committed e40d3e4. Worker fixed a real runtime bug (FPlatformMisc::GetSHA256Signature is a stub in UE 5.7; replaced by self-contained McpSha256.h verified against Node vectors). Parent re-observed the headless smoke test: UnrealEditor -game -nullrhi -mcpsmoketest=http://127.0.0.1:8786/mcp printed `MCP SMOKE TEST PASS: 3 tools; echo -> hello from unreal` exit 0. Worker also observed UE 5.7 Build.bat UnrealSampleEditor/UnrealSample Win64 Development exit 0, standalone SHA-256 and AES-GCM vector tests pass, and OAuth fixture headless smoke pass. Secret scan clean; scratch vault under Saved/McpSmokeTest removed. Live GitHub/Notion consent and interactive editor/Blueprint flow not run.
+
+L14 — Evidence/Decision: T9 README run instructions added (7179649): "Run the MVP locally" section with requirements and exact commands for the TypeScript web sample, C# sample, Unreal sample, and test/smoke checks. RDD note: whole-branch review candidate `sha256:8075fd06…` (115 files, base origin/main) stopped at native preflight `lens_context_budget_exceeded` — no review authority created, no mutation; native continuation is to review smaller candidates (the per-unit commits already on the branch), not to retry this exact candidate.

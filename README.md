@@ -2,6 +2,8 @@
 
 An open, embeddable, AI-independent application connectivity framework that uses the growing MCP ecosystem as its native integration infrastructure. Rather than making external services accessible to AI agents, we make the same services accessible to any software developer.
 
+Integrating external services into websites, applications and games can be tedious. MCP-Multipass simplifies this process by leveraging the Model Context Protocol (MCP). A single SDK handles service discovery, authorization, secure token storage and refresh, and tool discovery and invocation across compatible MCP servers. No AI required.
+
 **Connect anything. Authorize anywhere. No AI required.**
 
 MCP was designed to give AI applications a universal interface to external services. Our insight is that this universal interface need not be exclusive to AI applications, and may become infrastructure that connects the entire software ecosystem.

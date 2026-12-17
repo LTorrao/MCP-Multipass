@@ -8,7 +8,13 @@ MCP was designed to give AI applications a universal interface to external servi
 
 An AI model is merely one possible consumer of the protocol. A conventional website, mobile application, desktop application, game engine or enterprise application can also act as an MCP host. MCP Multipass repurposes the infrastructure being developed for AI interoperability into a universal service connectivity and authorization framework for conventional software.
 
-<img width="1536" height="1024" alt="MCP Multipass concept illustration" src="https://github.com/user-attachments/assets/5b388860-f66d-4409-8164-468d82f00899" />
+<p align="center">
+  <img width="1536" height="1024"
+       alt="MCP Multipass concept illustration"
+       src="https://github.com/user-attachments/assets/5b388860-f66d-4409-8164-468d82f00899" />
+  <br>
+  <em>MCP-Multipass — Universal service connectivity and authorization, without AI.</em>
+</p>
 
 ## Status and submission sprint
 

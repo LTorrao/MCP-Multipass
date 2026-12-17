@@ -41,3 +41,10 @@
 | T10 | S1 | Record demo video; verify submission-ready state by Sat Dec 19 12:00 PST. |
 
 Out of sprint scope: React/Vue/Angular components, hosted service registry, full OIDC federation, production UCS implementation, broader Python/C++/.NET/mobile SDKs.
+
+### Automated demo video and submission-ready verification
+
+- `scripts/demo-video/record.ts` generates a deterministic, offline narrated demo video (`demo.mp4`, `demo.srt`, `narration.md` under gitignored `scripts/demo-video/out/`) using the local custom MCP server, the OAuth test fixture, headless Chromium and PowerShell speech synthesis. Documented in `README.md` and `docs/DEMO_SCRIPT.md`.
+- Live presentation shot list and narration: `docs/DEMO_SCRIPT.md`; the live presentation itself remains a human step.
+- Submission-ready checks re-run: `node tests/scripts/run-all.ts` 50/50 pass (unit 32, integration 3, conformance 5, security 8, interop 2); C# SDK runner 8/8 pass.
+- GitHub and Notion live OAuth flows verified end-to-end (token stored/refreshable, tools listed and called); loopback callback wait raised to 10 minutes (`59fd695`).

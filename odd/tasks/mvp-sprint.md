@@ -53,12 +53,12 @@ T1 | S2 | inline | Phase 0 docs: `docs/ARCHITECTURE.md`, `docs/SPECIFICATION.md`
 T2 | S3, S4 | worker | TypeScript reference SDK: `packages/core`, `packages/mcp-client`, `packages/oauth`, `packages/discovery`, `packages/token-vault`, `packages/sdk-js` | commit: e9f32a2..23e6c0c
 T3 | S3, S5 | inline | Local custom MCP server + local OAuth test fallback for deterministic tests | commit: 0854bae, 1281488
 T4 | S3, S4, S5 | worker | TypeScript web sample proving all six criteria end-to-end against GitHub, Notion, and the custom server | commit: 26c8867
-T5 | S5, S8 | inline | Verify GitHub and Notion MCP endpoints/auth; guide OAuth App registration and interactive consent | commit: pending (evidence L16, L19)
+T5 | S5, S8 | inline | Verify GitHub and Notion MCP endpoints/auth; guide OAuth App registration and interactive consent | commit: 59fd695, dcb7698, 7a17c77
 T6 | S4 | worker | C# SDK (core subset) + C# sample app | commit: b701712
 T7 | S4 | worker | C++ Unreal plugin (minimal subset) + Unreal C++ sample game | commit: e40d3e4
 T8 | S3, S4 | worker | Tests: unit, integration, conformance, interoperability, security | commit: 7243a0d
 T9 | S1, S2 | inline | README run instructions and final docs | commit: 7179649
-T10 | S1 | inline | Record demo video; verify submission-ready state by Sat Dec 19 12:00 PST | commit: pending
+T10 | S1 | inline | Record demo video; verify submission-ready state by Sat Dec 19 12:00 PST | commit: b3e842e, cd96e8b
 
 ## Log
 
@@ -98,5 +98,7 @@ L16 — Evidence (T5, live GitHub): after the user created `examples/web-sample/
 L17 — Evidence: after T8/T9 commits the whole-branch candidate (`sha256:be83d416…`, base 7a930fa) was inspected and started once with a single `risk` lens; native preflight again returned `lens_context_budget_exceeded` (no lineage authority created, no mutation). Native continuation remains per-commit review of smaller slices (e.g. base-ref HEAD~1, committed-only); the whole-branch candidate must not be retried.
 
 L18 — Evidence: per-slice review attempt on `26c8867` (baseRef `aa69800d25a2f3d328abfcc3d71df5954f81998f`, committed-only, lenses risk+reliability, with and without request-context) also stopped at native preflight `lens_context_budget_exceeded`; the reported candidate still listed the full branch tree, so the budget was exceeded regardless of lens count or request context. No lineage authority created, no mutation. Conclusion: native review cannot run on this branch at this size from this host; record as unreviewed-by-native, not as approved.
+
+L20 — Evidence: T10 automated narrated demo video built (scripts/demo-video/record.ts, cd96e8b): deterministic offline recorder using the local custom MCP server, OAuth test fixture, headless Chromium and PowerShell speech synthesis; produces gitignored scripts/demo-video/out/demo.mp4 (133.9s, 1280x720, h264+aac), demo.srt and narration.md (9 shots). Live presentation shot list and narration in docs/DEMO_SCRIPT.md (b3e842e); README documents the command. Parent re-observed submission-ready checks: `node tests/scripts/run-all.ts` exit 0 (50 tests: unit 32, integration 3, conformance 5, security 8, interop 2) and C# runner `8/8 tests passed` exit 0. T5 closed: GitHub and Notion live OAuth verified (L16, L19) with loopback timeout fix 59fd695. Live presentation/recording remains a human step.
 
 L19 — Evidence (T5, live Notion + combined page): first Notion attempt failed at the redirect because the loopback callback wait timeout was 2 minutes and expired while the user signed in (browser showed `127.0.0.1 refused to connect`). Fix `59fd695` raised the default callback wait to 10 minutes in `packages/oauth` and `packages/sdk-js` (oauth + sdk-js tests 10/10 pass). Fresh Notion attempt: DCR registered a client with redirect `http://127.0.0.1:8765/callback`, user signed in and approved, callback reached, `/api/connections` shows `notion` with `{stored:true, refreshable:true}`. `POST /api/tools/list` returned 75 Notion tools; `POST /api/tools/call` `notion-get-self` returned workspace "My workspace" and user `luistorrao`. GitHub reconnected live after restart, and the local custom server was connected by URL: all three servers connected in one page; local `tools/list` returned echo/time/list_files and `echo` returned `hello live demo`. Note: the web sample connection registry is in-memory only; a server restart clears the UI connection list even though vault entries persist on disk.

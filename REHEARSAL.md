@@ -1,6 +1,6 @@
-# Presenting MCP Multipass
+# MCP Multipass — Demo Rehearsal
 
-Materials for the person presenting or recording the MCP Multipass demo. Judges and reviewers do not need this file — everything they need is in `README.md`.
+Materials for the person rehearsing, presenting, or recording the MCP Multipass demo. Judges and reviewers do not need this file — everything they need is in `README.md`.
 
 ## Rehearsal aid: scripted demo recording
 

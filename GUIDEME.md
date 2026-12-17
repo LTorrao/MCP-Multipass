@@ -36,7 +36,7 @@ Read in this order:
 | `examples/custom-mcp-server` | Deterministic local MCP server (no auth) used by tests and demos |
 | `tests/fixtures/oauth-test-server` | Local OAuth 2.1 test server (PKCE, DCR, refresh) |
 | `tests/` | unit, integration, conformance, security, interop suites |
-| `docs/DEMO_SCRIPT.md`, `PRESENTING.md` | Live presentation script and presenter materials |
+| `docs/DEMO_SCRIPT.md`, `REHEARSAL.md` | Live presentation script and presenter materials |
 
 **The flow every sample follows:** give it an MCP server URL → it discovers the protected-resource/authorization-server metadata → runs OAuth 2.1 authorization code + PKCE with a loopback callback (dynamic client registration where supported, or a pre-registered client from env) → stores tokens encrypted in a per-connection vault → calls `tools/list` and `tools/call` with the stored token, refreshing it when needed.
 
@@ -145,7 +145,7 @@ Expected: **50 tests passing** (unit 32, integration 3, conformance 5, security 
 ## 7. Optional extras
 
 - **Live presentation script:** `docs/DEMO_SCRIPT.md` has the shot list, narration, and expected outputs for a live demo.
-- **Presenter materials (rehearsal recording):** see `PRESENTING.md`.
+- **Presenter materials (rehearsal recording):** see `REHEARSAL.md`.
 
 ## Troubleshooting
 

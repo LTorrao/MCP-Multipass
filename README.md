@@ -13,7 +13,7 @@ An AI model is merely one possible consumer of the protocol. A conventional webs
        alt="MCP Multipass concept illustration"
        src="https://github.com/user-attachments/assets/5b388860-f66d-4409-8164-468d82f00899" />
   <br>
-  <em>MCP-Multipass — Universal service connectivity and authorization, without AI.</em>
+  <em>Inspired by Luc Besson’s visionary universe and Leeloo’s Multipass in The Fifth Element, with full respect for the intellectual property rights of their respective owners. An independent project with no official affiliation or endorsement.</em>
 </p>
 
 ## Status and submission sprint

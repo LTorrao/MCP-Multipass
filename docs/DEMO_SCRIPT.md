@@ -51,6 +51,17 @@ Unreal smoke test (see `examples/unreal-sample/README.md` for the full command):
 MCP SMOKE TEST PASS: 3 tools; echo -> hello from unreal
 ```
 
+## Automated recording (training aid)
+
+`scripts/demo-video/record.ts` builds a deterministic, offline narrated video of the same flow against the local custom MCP server and the OAuth test fixture (plus real terminal output from the TypeScript and C# test suites). It is used to train the live presentation.
+
+```bash
+npm install --prefix scripts/demo-video
+node scripts/demo-video/record.ts
+```
+
+Outputs (gitignored) under `scripts/demo-video/out/`: `demo.mp4`, `demo.srt`, `narration.md`.
+
 ## After recording
 
 Send the video link (YouTube unlisted, Loom, etc.) or the local file path. It gets added to the README and the feature document, followed by the final submission check.

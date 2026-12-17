@@ -12,3 +12,7 @@ Binaries/
 DerivedDataCache/
 Intermediate/
 Saved/
+
+# Automated demo video output
+scripts/demo-video/out/
+scripts/demo-video/.browsers/

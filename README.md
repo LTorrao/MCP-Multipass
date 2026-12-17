@@ -2,13 +2,23 @@
 
 An open, embeddable, AI-independent application connectivity framework that uses the growing MCP ecosystem as its native integration infrastructure. Rather than making external services accessible to AI agents, we make the same services accessible to any software developer.
 
+If MCP is the USB-C of AI, why shouldn't it be the USB-C of application connectivity? MCP-Multipass brings standardized service discovery, authorization and interoperability to websites, applications and games through a single SDK. No AI required.
+
+Integrating external services into websites, applications and games can be tedious. MCP-Multipass simplifies this process by leveraging the Model Context Protocol (MCP). A single SDK handles service discovery, authorization, secure token storage and refresh, and tool discovery and invocation across compatible MCP servers.
+
 **Connect anything. Authorize anywhere. No AI required.**
 
 MCP was designed to give AI applications a universal interface to external services. Our insight is that this universal interface need not be exclusive to AI applications, and may become infrastructure that connects the entire software ecosystem.
 
 An AI model is merely one possible consumer of the protocol. A conventional website, mobile application, desktop application, game engine or enterprise application can also act as an MCP host. MCP Multipass repurposes the infrastructure being developed for AI interoperability into a universal service connectivity and authorization framework for conventional software.
 
-<img width="1536" height="1024" alt="MCP Multipass concept illustration" src="https://github.com/user-attachments/assets/5b388860-f66d-4409-8164-468d82f00899" />
+<p align="center">
+  <img width="1536" height="1024"
+       alt="MCP Multipass concept illustration"
+       src="https://github.com/user-attachments/assets/5b388860-f66d-4409-8164-468d82f00899" />
+  <br>
+  <em>Inspired by Luc Besson’s visionary universe and Leeloo’s Multipass in The Fifth Element, with full respect for the intellectual property rights of their respective owners. An independent project of a fan, with no official affiliation or endorsement.</em>
+</p>
 
 ## Status and submission sprint
 

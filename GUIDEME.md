@@ -7,10 +7,10 @@ A complete walkthrough from cloning the repository to running all three platform
 ```bash
 git clone https://github.com/LTorrao/MCP-Multipass.git
 cd MCP-Multipass
-git checkout feature/mvp-sprint
+git checkout main
 ```
 
-Everything described in the README lives on the **`feature/mvp-sprint`** branch. Note: the sample commands in the repo docs use `X:\MCP-Multipass` as an example path — replace it with your clone path.
+Everything described in the README lives on the **`main`** branch. Note: the sample commands in the repo docs use `X:\MCP-Multipass` as an example path — replace it with your clone path.
 
 ## 1. Understand the mental model (10 minutes of reading)
 

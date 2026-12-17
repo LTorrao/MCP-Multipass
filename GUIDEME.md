@@ -145,7 +145,7 @@ Expected: **50 tests passing** (unit 32, integration 3, conformance 5, security 
 ## 7. Optional extras
 
 - **Live presentation script:** `docs/DEMO_SCRIPT.md` has the shot list, narration, and expected outputs for a live demo.
-- **Automated demo video:** `npm install --prefix scripts/demo-video && node scripts/demo-video/record.ts` produces `scripts/demo-video/out/demo.mp4` (~2m14s, narrated), `demo.srt`, and `narration.md` offline.
+- **Presenter materials (rehearsal recording):** see `PRESENTING.md`.
 
 ## Troubleshooting
 

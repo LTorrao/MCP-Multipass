@@ -70,17 +70,6 @@ node examples/custom-mcp-server/scripts/smoke.ts            # custom MCP server 
 node tests/fixtures/oauth-test-server/scripts/smoke.ts      # OAuth fixture smoke check
 ```
 
-### Automated demo video
-
-The recorded demo is scripted end-to-end (offline, deterministic): it starts the local custom MCP server, the OAuth test fixture and the web sample in a temp vault, drives the page with headless Chromium, and captures the test-suite output for the terminal shots.
-
-```bash
-npm install --prefix scripts/demo-video
-node scripts/demo-video/record.ts
-```
-
-Outputs under `scripts/demo-video/out/` (gitignored): `demo.mp4` (~2m14s, 1280x720, narrated), `demo.srt`, and `narration.md` (timed script). Requires Windows PowerShell speech synthesis for narration and an installed Chromium/Chrome. See `docs/DEMO_SCRIPT.md` for the live presentation shot list and narration.
-
 ## What the MVP proves
 
 The first MVP must demonstrate that:

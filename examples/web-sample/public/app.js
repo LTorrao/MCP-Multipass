@@ -574,16 +574,61 @@ function initStackOverflow() {
   }
 }
 
+function initNotion() {
+  const status = document.getElementById("notion-status");
+  const signIn = document.getElementById("notion-signin");
+  const signOut = document.getElementById("notion-signout");
+  const setStatus = (text, isError = false) => {
+    if (!status) return;
+    status.textContent = text;
+    status.classList.toggle("error", isError);
+  };
+  if (signIn) {
+    signIn.addEventListener("click", async () => {
+      signIn.disabled = true;
+      setStatus("Connecting…");
+      await connectTarget(
+        { profile: "notion" },
+        {
+          status,
+          onConnected: () => {
+            window.location.reload();
+          },
+        },
+      );
+      signIn.disabled = false;
+    });
+  }
+  if (signOut) {
+    signOut.addEventListener("click", async () => {
+      signOut.disabled = true;
+      setStatus("Signing out…");
+      try {
+        await api("/api/disconnect", {
+          method: "POST",
+          body: JSON.stringify({ connection: "notion", clearTokens: true }),
+        });
+        window.location.reload();
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : String(error), true);
+        signOut.disabled = false;
+      }
+    });
+  }
+}
+
 if (
   document.getElementById("gmail-section") ||
   document.getElementById("mastodon-section") ||
   document.getElementById("github-section") ||
-  document.getElementById("stackoverflow-section")
+  document.getElementById("stackoverflow-section") ||
+  document.getElementById("notion-section")
 ) {
   initGmail();
   initMastodon();
   initGithub();
   initStackOverflow();
+  initNotion();
 } else {
   initIntegrationsPage();
 }

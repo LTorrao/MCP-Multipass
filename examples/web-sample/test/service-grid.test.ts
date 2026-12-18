@@ -238,7 +238,7 @@ async function seedTokens(vaultDir: string, connectionId: string, accessToken: s
   return vault;
 }
 
-test("home hero says Daily things over MCP and the four service boxes sit in a 4x1 row", async () => {
+test("home hero says Daily things over MCP and the five service boxes sit in a 5x1 row", async () => {
   const bluesky = await startFakeBlueskyServer();
   const stackoverflow = await startFakeStackOverflowServer();
   const vaultDir = await mkdtemp(join(tmpdir(), "web-sample-grid-"));
@@ -254,7 +254,7 @@ test("home hero says Daily things over MCP and the four service boxes sit in a 4
     assert.match(html, /Daily things over MCP/);
     assert.match(
       html,
-      /This page is ordinary software loading live data over MCP from Hugging Face, GitHub, Bluesky and Stack Overflow/,
+      /This page is ordinary software loading live data over MCP from Hugging Face, GitHub, Bluesky, Stack Overflow and Notion/,
     );
     assert.doesNotMatch(html, /Daily papers over MCP/);
     assert.match(html, /service-grid/);
@@ -262,6 +262,7 @@ test("home hero says Daily things over MCP and the four service boxes sit in a 4
     assert.match(html, /id="github-section"/);
     assert.match(html, /id="bluesky-section"/);
     assert.match(html, /id="stackoverflow-section"/);
+    assert.match(html, /id="notion-section"/);
   } finally {
     await sample?.stop();
     await bluesky.stop();
@@ -269,6 +270,36 @@ test("home hero says Daily things over MCP and the four service boxes sit in a 4
     await rm(vaultDir, { recursive: true, force: true });
   }
 });
+
+const NOTION_PAGES = Array.from({ length: 12 }, (_, index) => {
+  const number = String(index + 1).padStart(2, "0");
+  return {
+    type: index % 2 === 0 ? "page" : "database",
+    title: `Project ${number}`,
+    url: `https://notion.so/project-${number}`,
+  };
+});
+
+async function startFakeNotionServer(): Promise<FakeMcpServer & { seenListArgs: Record<string, unknown>[] }> {
+  const fake = await startFakeMcpServer({
+    path: "/mcp",
+    wwwAuthenticate: "Bearer",
+    wellKnownMetadata: true,
+    bearerToken: "notion-test-access-token",
+    tools: [
+      {
+        name: "notion-list-pages",
+        description: "List pages and databases from the user's sidebar",
+        inputSchema: {
+          type: "object",
+          properties: { source: { type: "string" }, limit: { type: "integer" } },
+        },
+      },
+    ],
+    onToolCall: (name, args) => (name === "notion-list-pages" ? { results: NOTION_PAGES } : {}),
+  });
+  return { ...fake, seenListArgs: fake.seenToolArgs };
+}
 
 test("the Bluesky box shows the top 10 trending topics with no sign-in", async () => {
   const bluesky = await startFakeBlueskyServer();
@@ -294,6 +325,53 @@ test("the Bluesky box shows the top 10 trending topics with no sign-in", async (
   } finally {
     await sample?.stop();
     await bluesky.stop();
+    await rm(vaultDir, { recursive: true, force: true });
+  }
+});
+
+test("connected Notion shows the 10 most recent projects with sign out", async () => {
+  const notion = await startFakeNotionServer();
+  const vaultDir = await mkdtemp(join(tmpdir(), "web-sample-notion-"));
+  await seedTokens(vaultDir, "notion", "notion-test-access-token");
+  let sample: WebSample | null = null;
+  try {
+    sample = await startWebSample(vaultDir, { NOTION_MCP_URL: `${notion.baseUrl}/mcp` });
+    const response = await fetch(`${sample.baseUrl}/`);
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.match(html, /Your recent Notion projects/);
+    // The listing is capped at 10 projects even when the server returns more.
+    const notionItems = [...html.matchAll(/notion-item/g)].length;
+    assert.equal(notionItems, 10);
+    assert.match(html, /Project 01/);
+    assert.doesNotMatch(html, /Project 11/);
+    assert.doesNotMatch(html, /Project 12/);
+    assert.match(html, /notion-signout/);
+    assert.equal(notion.seenListArgs.length, 1);
+    assert.equal(notion.seenListArgs[0]?.source, "recent");
+    assert.equal(notion.seenListArgs[0]?.limit, 10);
+  } finally {
+    await sample?.stop();
+    await notion.stop();
+    await rm(vaultDir, { recursive: true, force: true });
+  }
+});
+
+test("signed-out home shows a Notion sign-in control instead of projects", async () => {
+  const notion = await startFakeNotionServer();
+  const vaultDir = await mkdtemp(join(tmpdir(), "web-sample-notion-out-"));
+  let sample: WebSample | null = null;
+  try {
+    sample = await startWebSample(vaultDir, { NOTION_MCP_URL: `${notion.baseUrl}/mcp` });
+    const response = await fetch(`${sample.baseUrl}/`);
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.match(html, /Sign in with Notion/);
+    assert.match(html, /notion-signin/);
+    assert.doesNotMatch(html, /notion-item/);
+  } finally {
+    await sample?.stop();
+    await notion.stop();
     await rm(vaultDir, { recursive: true, force: true });
   }
 });

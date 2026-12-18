@@ -49,6 +49,12 @@ Out of sprint scope: React/Vue/Angular components, hosted service registry, full
 - Submission-ready checks re-run: `node tests/scripts/run-all.ts` 50/50 pass (unit 32, integration 3, conformance 5, security 8, interop 2); C# SDK runner 8/8 pass.
 - GitHub and Notion live OAuth flows verified end-to-end (token stored/refreshable, tools listed and called); loopback callback wait raised to 10 minutes (`59fd695`).
 
+## 2026-12-18 — Notion home box and a five-column service grid
+
+- Added a fifth home box, "Your recent Notion projects" (`src/notion.ts`): sign in / sign out from the page against the official hosted Notion MCP server (`https://mcp.notion.com/mcp`), listing the user's 10 most recent projects with `notion-list-pages {source: "recent", limit: 10}`. Chosen over date-sorted `notion-search` because last-edited sorting needs a Business/Enterprise plan; the recent list works on every plan. Probed live: 401 unauthenticated, full RFC 9728/8414 metadata, DCR at `/register`.
+- Widened the home page: the grid container now spans up to 1360px (the article column stays 720px) and the box font is smaller (0.85rem base, smaller headings). Grid breakpoints: 5 columns >1280px, 3 >900px, 2 >640px, 1 below.
+- Notion box follows the GitHub/Stack Overflow pattern: stable connection id `notion`, silent vault reconnect, `NOTION_MCP_URL` override documented in the env template, sample README, root README and the standalone packaging notes.
+
 ## 2026-12-18
 
 ### Samples revamp (branch `ODD`, feature doc `odd/tasks/samples-revamp.md`)

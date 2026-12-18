@@ -55,6 +55,7 @@ import {
   resolveStackOverflowMcpUrl,
   STACKOVERFLOW_CONNECTION_ID,
 } from "./stackoverflow.ts";
+import { loadNotionHomeState, resolveNotionMcpUrl, NOTION_CONNECTION_ID } from "./notion.ts";
 
 export interface WebSampleOptions {
   env?: Record<string, string | undefined>;
@@ -257,7 +258,8 @@ export class WebSampleApp {
         const github = await loadGithubHomeState(this);
         const bluesky = await loadBlueskyHomeState(this);
         const stackOverflow = await loadStackOverflowHomeState(this);
-        htmlResponse(res, 200, renderHomePage(listing, gmail, mastodon, papers, github, bluesky, stackOverflow));
+        const notion = await loadNotionHomeState(this);
+        htmlResponse(res, 200, renderHomePage(listing, gmail, mastodon, papers, github, bluesky, stackOverflow, notion));
         return;
       }
 
@@ -700,7 +702,13 @@ export class WebSampleApp {
                 id: STACKOVERFLOW_CONNECTION_ID,
                 name: "Stack Overflow",
               }
-            : buildTarget(body);
+            : profile === NOTION_CONNECTION_ID
+              ? {
+                  url: resolveNotionMcpUrl(this.env),
+                  id: NOTION_CONNECTION_ID,
+                  name: "Notion",
+                }
+              : buildTarget(body);
     const attemptId = randomUUID();
     let settleAuthorize: ((info: { authorizationUrl: string }) => void) | null = null;
     const authorizeReady = new Promise<{ authorizationUrl: string }>((resolve) => {
@@ -715,6 +723,9 @@ export class WebSampleApp {
       options.connectionId = GITHUB_CONNECTION_ID;
     } else if (profile === STACKOVERFLOW_CONNECTION_ID) {
       options.connectionId = STACKOVERFLOW_CONNECTION_ID;
+    } else if (profile === NOTION_CONNECTION_ID) {
+      // Use a stable connection id so stored tokens reconnect silently on the home page.
+      options.connectionId = NOTION_CONNECTION_ID;
     }
     if (Array.isArray(body.scopes)) options.scopes = body.scopes.map((scope) => String(scope));
     if (typeof body.resource === "string" && body.resource.trim().length > 0) options.resource = body.resource.trim();

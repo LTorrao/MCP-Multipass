@@ -7,6 +7,7 @@ import type { HuggingFaceHomeState } from "./huggingface.ts";
 import type { RepositorySummary } from "./github.ts";
 import type { BlueskyTrendSummary } from "./bluesky.ts";
 import type { StackOverflowPostSummary } from "./stackoverflow.ts";
+import type { NotionProjectSummary } from "./notion.ts";
 
 export interface PostSummary {
   id: string;
@@ -88,6 +89,13 @@ export interface StackOverflowHomeState {
   configured: boolean;
   connected: boolean;
   posts: StackOverflowPostSummary[];
+  error?: string;
+}
+
+export interface NotionHomeState {
+  configured: boolean;
+  connected: boolean;
+  projects: NotionProjectSummary[];
   error?: string;
 }
 
@@ -392,7 +400,12 @@ export async function submitFeedback(
   return { reference: text };
 }
 
-function layout(title: string, body: string, includeAppScript = false): string {
+function layout(
+  title: string,
+  body: string,
+  includeAppScript = false,
+  mainClass = "blog-main",
+): string {
   const script = includeAppScript ? `\n    <script type="module" src="/app.js"></script>` : "";
   return `<!doctype html>
 <html lang="en">
@@ -413,7 +426,7 @@ function layout(title: string, body: string, includeAppScript = false): string {
         </nav>
       </div>
     </header>
-    <main class="blog-main">
+    <main class="${mainClass}">
 ${body}
     </main>
     <footer class="site-footer">
@@ -656,6 +669,48 @@ export function renderStackOverflowHomeSection(stackOverflow: StackOverflowHomeS
       </section>`;
 }
 
+export function renderNotionHomeSection(notion: NotionHomeState): string {
+  const items =
+    !notion.connected || notion.projects.length === 0
+      ? ""
+      : `\n        <ul class="notion-list">${notion.projects
+          .map((project) => {
+            const title = project.url
+              ? `<a href="${escapeHtml(project.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(project.title)}</a>`
+              : escapeHtml(project.title);
+            const kind = project.type === "database" ? "database" : "page";
+            return `\n          <li class="notion-item">
+            <h3 class="notion-title">${title}</h3>
+            <p class="notion-meta">${kind}</p>
+          </li>`;
+          })
+          .join("")}
+        </ul>`;
+  if (!notion.configured) {
+    return `<section class="notion-section" id="notion-section" aria-label="Your recent Notion projects">
+        <h2>Your recent Notion projects</h2>
+        <p class="hint">Notion sign-in is not configured on this server.</p>
+      </section>`;
+  }
+  if (!notion.connected) {
+    const error = notion.error
+      ? `\n        <p class="notice">Notion projects are unavailable (${escapeHtml(notion.error)}).</p>`
+      : "";
+    return `<section class="notion-section" id="notion-section" aria-label="Your recent Notion projects">
+        <h2>Your recent Notion projects</h2>
+        <button id="notion-signin" type="button">Sign in with Notion</button>
+        <p id="notion-status" class="message" aria-live="polite"></p>${error}
+      </section>`;
+  }
+  return `<section class="notion-section" id="notion-section" aria-label="Your recent Notion projects">
+        <h2>Your recent Notion projects</h2>
+        <div class="mastodon-actions">
+          <button id="notion-signout" type="button">Sign out</button>
+        </div>
+        <p id="notion-status" class="message" aria-live="polite"></p>${items}
+      </section>`;
+}
+
 export function renderHomePage(
   listing: BlogListing,
   gmail: GmailHomeState | null = null,
@@ -664,6 +719,7 @@ export function renderHomePage(
   github: GithubHomeState | null = null,
   bluesky: BlueskyHomeState | null = null,
   stackOverflow: StackOverflowHomeState | null = null,
+  notion: NotionHomeState | null = null,
 ): string {
   const notice = listing.notice
     ? `\n      <aside class="notice">${escapeHtml(listing.notice)}</aside>`
@@ -683,20 +739,23 @@ export function renderHomePage(
   const githubSection = github ? `\n      ${renderGithubHomeSection(github)}` : "";
   const blueskySection = bluesky ? `\n      ${renderBlueskyHomeSection(bluesky)}` : "";
   const stackOverflowSection = stackOverflow ? `\n      ${renderStackOverflowHomeSection(stackOverflow)}` : "";
+  const notionSection = notion ? `\n      ${renderNotionHomeSection(notion)}` : "";
   const gmailSection = gmail ? `\n      ${renderGmailSignInSection(gmail)}` : "";
   const mastodonSection = mastodon ? `\n      ${renderMastodonHomeSection(mastodon)}` : "";
   const papersSection = papers ? `\n      ${renderHuggingFacePapersSection(papers)}` : "";
-  const serviceGrid = githubSection || papersSection || blueskySection || stackOverflowSection
-    ? `\n      <div class="service-grid">${papersSection}${githubSection}${blueskySection}${stackOverflowSection}
+  const serviceGrid =
+    githubSection || papersSection || blueskySection || stackOverflowSection || notionSection
+      ? `\n      <div class="service-grid">${papersSection}${githubSection}${blueskySection}${stackOverflowSection}${notionSection}
       </div>`
-    : "";
+      : "";
   const showBlog = papers === null || listing.posts.length > 0 || listing.notice !== undefined || listing.source === "notion";
   if (!showBlog) {
     const body = `      <section class="blog-intro">
         <h1>Daily things over MCP</h1>
-        <p>This page is ordinary software loading live data over MCP from Hugging Face, GitHub, Bluesky and Stack Overflow.</p>
+        <p>This page is ordinary software loading live data over MCP from Hugging Face, GitHub, Bluesky, Stack Overflow and Notion.</p>
       </section>${serviceGrid}`;
-    return layout("Home", body, gmail !== null || mastodon !== null || github !== null);
+    const mainClass = serviceGrid ? "blog-main blog-main-wide" : "blog-main";
+    return layout("Home", body, gmail !== null || mastodon !== null || github !== null, mainClass);
   }
   const body = `      <section class="blog-intro">
         <h1>Notes on connecting ordinary software</h1>
@@ -704,7 +763,8 @@ export function renderHomePage(
       </section>${serviceGrid}${gmailSection}${mastodonSection}${notice}
       <section class="post-list" aria-label="Posts">${posts}
       </section>`;
-  return layout("Home", body, gmail !== null || mastodon !== null || github !== null);
+  const mainClass = serviceGrid ? "blog-main blog-main-wide" : "blog-main";
+    return layout("Home", body, gmail !== null || mastodon !== null || github !== null, mainClass);
 }
 
 export function renderMastodonPostPage(post: MastodonPost): string {

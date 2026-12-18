@@ -51,6 +51,8 @@ Prebuilt Windows download (no Node.js needed): `MCP-Multipass-WebSample-Win64.zi
 
 In the browser: connect the local server by URL, use the GitHub/Notion presets, add any compatible MCP server by URL, list and call tools. For live GitHub authorization, create a GitHub OAuth App (callback `http://127.0.0.1:8765/callback`) and put `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` in `examples/web-sample/.env.local` (see `examples/web-sample/README.md`; the file is gitignored). Notion uses dynamic client registration — no credentials to configure.
 
+**Servers vs. the SDK:** MCP Multipass is the client half of MCP (discovery, OAuth, vault, tool calls). MCP is client–server, so tools always live on an MCP server — remote or local. The web sample auto-starts local example servers only for services without a hosted MCP endpoint (the offline blog feed, Gmail, Mastodon); the GitHub and Notion presets are remote MCP servers and spawn nothing. For a zero-local-server run: `WEB_SAMPLE_REMOTE_ONLY=1 node examples/web-sample/src/server.ts` (see `examples/web-sample/README.md`).
+
 ### C# sample (.NET native SDK)
 
 ```bash

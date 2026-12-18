@@ -42,7 +42,7 @@ import {
   MASTODON_CONNECTION_ID,
 } from "./mastodon.ts";
 import { resolveMastodonMcpUrl } from "./mastodon-mcp.ts";
-import { resolveLocalMcpUrl } from "./local-mcp.ts";
+import { isRemoteOnly, resolveLocalMcpUrl } from "./local-mcp.ts";
 
 export interface WebSampleOptions {
   env?: Record<string, string | undefined>;
@@ -232,8 +232,9 @@ export class WebSampleApp {
       }
 
       if (method === "GET" && url.pathname === "/") {
-        const gmail = await loadGmailHomeState(this);
-        const mastodon = await loadMastodonHomeState(this);
+        const remoteOnly = isRemoteOnly(this.env);
+        const gmail = remoteOnly ? null : await loadGmailHomeState(this);
+        const mastodon = remoteOnly ? null : await loadMastodonHomeState(this);
         if (gmail?.connected) {
           htmlResponse(res, 200, renderGmailInboxPage(gmail));
           return;
@@ -307,7 +308,7 @@ export class WebSampleApp {
           htmlResponse(res, 404, renderErrorPage(404, "No Gmail message with that id."));
           return;
         }
-        if (!isGmailConfigured(this.env)) {
+        if (!isGmailConfigured(this.env) || isRemoteOnly(this.env)) {
           htmlResponse(res, 404, renderErrorPage(404, "Gmail is not configured on this server."));
           return;
         }
@@ -563,6 +564,25 @@ export class WebSampleApp {
   _profilesPayload(): Record<string, unknown> {
     const localUrl = resolveLocalMcpUrl(this.env);
     const githubConfigured = Boolean(this.env.GITHUB_CLIENT_ID && this.env.GITHUB_CLIENT_SECRET);
+    const remoteProfiles = [
+      {
+        id: "github",
+        label: "GitHub",
+        kind: "profile",
+        profile: "github",
+        configured: githubConfigured,
+      },
+      {
+        id: "notion",
+        label: "Notion",
+        kind: "profile",
+        profile: "notion",
+        configured: true,
+      },
+    ];
+    if (isRemoteOnly(this.env)) {
+      return { aiInvolved: false, remoteOnly: true, profiles: remoteProfiles };
+    }
     return {
       aiInvolved: false,
       profiles: [
@@ -572,20 +592,7 @@ export class WebSampleApp {
           kind: "url",
           url: localUrl,
         },
-        {
-          id: "github",
-          label: "GitHub",
-          kind: "profile",
-          profile: "github",
-          configured: githubConfigured,
-        },
-        {
-          id: "notion",
-          label: "Notion",
-          kind: "profile",
-          profile: "notion",
-          configured: true,
-        },
+        ...remoteProfiles,
         {
           id: "gmail",
           label: "Gmail",
@@ -609,6 +616,12 @@ export class WebSampleApp {
     overrides: { label?: string; callbackUrl?: string } = {},
   ): Promise<Record<string, unknown>> {
     const profile = typeof body.profile === "string" ? body.profile.trim() : "";
+    if (isRemoteOnly(this.env) && (profile === "gmail" || profile === MASTODON_CONNECTION_ID)) {
+      throw new HttpError(
+        400,
+        "Remote-only mode: the Gmail and Mastodon presets need their local MCP servers; connect a remote MCP server instead.",
+      );
+    }
     if (profile === MASTODON_CONNECTION_ID) {
       return await this._connectMastodon(body);
     }

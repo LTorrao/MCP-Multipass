@@ -9,6 +9,12 @@ import { fileURLToPath } from "node:url";
 export const DEFAULT_LOCAL_MCP_PORT = 8786;
 export const DEFAULT_LOCAL_MCP_URL = `http://127.0.0.1:${DEFAULT_LOCAL_MCP_PORT}/mcp`;
 
+/** When set, the web sample starts no local MCP servers and offers only remote presets. */
+export function isRemoteOnly(env: Record<string, string | undefined>): boolean {
+  const value = env.WEB_SAMPLE_REMOTE_ONLY?.trim().toLowerCase();
+  return value === "1" || value === "true" || value === "yes";
+}
+
 export function defaultLocalMcpUrl(env: Record<string, string | undefined>): string {
   const port = env.LOCAL_MCP_PORT?.trim();
   return `http://127.0.0.1:${port && port.length > 0 ? port : String(DEFAULT_LOCAL_MCP_PORT)}/mcp`;

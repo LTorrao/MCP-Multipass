@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { createWebSampleApp } from "./app.ts";
 import { ensureGmailMcpServer } from "./gmail-mcp.ts";
 import { ensureMastodonMcpServer } from "./mastodon-mcp.ts";
-import { ensureLocalMcpServer } from "./local-mcp.ts";
+import { ensureLocalMcpServer, isRemoteOnly } from "./local-mcp.ts";
 import type { ManagedLocalMcpServer } from "./local-mcp.ts";
 
 function parseEnvFile(text: string): Record<string, string> {
@@ -109,34 +109,39 @@ async function main(): Promise<void> {
     callbackUrl: env.WEB_SAMPLE_CALLBACK_URL,
   });
 
+  const remoteOnly = isRemoteOnly(env);
   let localServer: ManagedLocalMcpServer | null = null;
-  try {
-    localServer = await ensureLocalMcpServer(env);
-  } catch (error) {
-    console.error(
-      "Failed to auto-start the local custom MCP server:",
-      error instanceof Error ? error.message : String(error),
-    );
-  }
-
   let gmailServer: ManagedLocalMcpServer | null = null;
-  try {
-    gmailServer = await ensureGmailMcpServer(env);
-  } catch (error) {
-    console.error(
-      "Failed to auto-start the Gmail MCP server:",
-      error instanceof Error ? error.message : String(error),
-    );
-  }
-
   let mastodonServer: ManagedLocalMcpServer | null = null;
-  try {
-    mastodonServer = await ensureMastodonMcpServer(env);
-  } catch (error) {
-    console.error(
-      "Failed to auto-start the Mastodon MCP server:",
-      error instanceof Error ? error.message : String(error),
-    );
+  if (remoteOnly) {
+    console.log("Remote-only mode: no local MCP servers are started; connect remote MCP servers by URL or preset");
+  } else {
+    try {
+      localServer = await ensureLocalMcpServer(env);
+    } catch (error) {
+      console.error(
+        "Failed to auto-start the local custom MCP server:",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+
+    try {
+      gmailServer = await ensureGmailMcpServer(env);
+    } catch (error) {
+      console.error(
+        "Failed to auto-start the Gmail MCP server:",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+
+    try {
+      mastodonServer = await ensureMastodonMcpServer(env);
+    } catch (error) {
+      console.error(
+        "Failed to auto-start the Mastodon MCP server:",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
   }
 
   const server = createServer((req, res) => {

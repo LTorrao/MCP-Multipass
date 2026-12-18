@@ -628,6 +628,44 @@ test("web sample auto-starts the Mastodon MCP server on MASTODON_MCP_PORT and st
   }
 });
 
+test("WEB_SAMPLE_REMOTE_ONLY=1 starts no local MCP servers and offers only remote presets", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-remote-only-"));
+  const localPort = await freePort();
+  const gmailPort = await freePort();
+  const mastodonPort = await freePort();
+  let web: WebSample | null = null;
+  try {
+    web = await startWebSample(dir, {
+      WEB_SAMPLE_REMOTE_ONLY: "1",
+      LOCAL_MCP_PORT: String(localPort),
+      GMAIL_MCP_PORT: String(gmailPort),
+      MASTODON_MCP_PORT: String(mastodonPort),
+      MASTODON_MCP_URL: "",
+      GMAIL_MCP_URL: "",
+    });
+    assert.doesNotMatch(web.stdout(), /Auto-started/);
+    assert.equal(await isListening(localPort), false);
+    assert.equal(await isListening(gmailPort), false);
+    assert.equal(await isListening(mastodonPort), false);
+    const profiles = await (await fetch(`${web.baseUrl}/api/profiles`)).json();
+    assert.deepEqual(
+      (profiles.profiles as Array<{ id: string }>).map((profile) => profile.id),
+      ["github", "notion"],
+    );
+    const home = await (await fetch(`${web.baseUrl}/`)).text();
+    assert.doesNotMatch(home, /Sign in with Mastodon/);
+    assert.doesNotMatch(home, /gmail-section/);
+    assert.match(home, /Remote-only mode/);
+    const mastodonConnect = await postJson(`${web.baseUrl}/api/connections`, { profile: "mastodon" });
+    assert.equal(mastodonConnect.status, 400);
+    const gmailConnect = await postJson(`${web.baseUrl}/api/connections`, { profile: "gmail" });
+    assert.equal(gmailConnect.status, 400);
+  } finally {
+    if (web) await web.stop();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("web sample reuses an already-running Mastodon MCP server instead of spawning another", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-mastodon-reuse-"));
   const port = await freePort();

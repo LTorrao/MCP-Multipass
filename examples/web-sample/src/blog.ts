@@ -2,7 +2,7 @@ import type { McpCallResult, McpTool } from "../../../packages/mcp-client/src/in
 import type { Multipass } from "../../../packages/sdk-js/src/index.ts";
 import type { TokenVault } from "../../../packages/token-vault/src/index.ts";
 import { escapeHtml, renderMarkdown } from "./markdown.ts";
-import { resolveLocalMcpUrl } from "./local-mcp.ts";
+import { isRemoteOnly, resolveLocalMcpUrl } from "./local-mcp.ts";
 
 export interface PostSummary {
   id: string;
@@ -200,6 +200,9 @@ function parsePostList(parsed: unknown, label: string): Post[] {
 }
 
 async function ensureLocalConnection(host: BlogHost): Promise<string> {
+  if (isRemoteOnly(host.env)) {
+    throw new Error("the local custom MCP server is disabled in remote-only mode");
+  }
   const url = localUrl(host);
   if (host.metadata.has(url)) return url;
   const outcome = await host._connect({ url, connectionId: url });
@@ -264,9 +267,23 @@ export async function loadBlogPosts(host: BlogHost): Promise<BlogListing> {
       return { source: "notion", posts };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      if (isRemoteOnly(host.env)) {
+        return {
+          source: "notion",
+          posts: [],
+          notice: `Notion sync unavailable (${message}).`,
+        };
+      }
       const local = await loadLocalPostsSafe(host);
       return { ...local, notice: `Notion sync unavailable (${message}); showing local posts.` };
     }
+  }
+  if (isRemoteOnly(host.env)) {
+    return {
+      source: "local",
+      posts: [],
+      notice: "Remote-only mode: no local MCP servers run here. Connect Notion under Integrations to load posts over MCP.",
+    };
   }
   return await loadLocalPostsSafe(host);
 }

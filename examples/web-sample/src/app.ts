@@ -48,6 +48,7 @@ import {
   loadHuggingFacePapers,
   resolveHuggingFaceMcpUrl,
 } from "./huggingface.ts";
+import { loadGithubHomeState, GITHUB_CONNECTION_ID } from "./github.ts";
 
 export interface WebSampleOptions {
   env?: Record<string, string | undefined>;
@@ -247,7 +248,8 @@ export class WebSampleApp {
         }
         const listing = await loadBlogPosts(this);
         const papers = localEnabled ? null : await loadHuggingFacePapers(this);
-        htmlResponse(res, 200, renderHomePage(listing, gmail, mastodon, papers));
+        const github = await loadGithubHomeState(this);
+        htmlResponse(res, 200, renderHomePage(listing, gmail, mastodon, papers, github));
         return;
       }
 
@@ -674,6 +676,9 @@ export class WebSampleApp {
     const options: ConnectOptions = {};
     if (typeof body.connectionId === "string" && body.connectionId.trim().length > 0) {
       options.connectionId = body.connectionId.trim();
+    } else if (profile === "github") {
+      // Use a stable connection id so stored tokens reconnect silently on the home page.
+      options.connectionId = GITHUB_CONNECTION_ID;
     }
     if (Array.isArray(body.scopes)) options.scopes = body.scopes.map((scope) => String(scope));
     if (typeof body.resource === "string" && body.resource.trim().length > 0) options.resource = body.resource.trim();

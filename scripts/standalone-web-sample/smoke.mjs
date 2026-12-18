@@ -129,7 +129,7 @@ async function main() {
     assert(home.status === 200, `GET / returned ${home.status}`);
     const homeHtml = await home.text();
     assert(
-      homeHtml.includes("Top 30 papers on Hugging Face"),
+      homeHtml.includes("Top 10 papers on Hugging Face"),
       `Home page is missing the Hugging Face papers section; page: ${homeHtml.replace(/\s+/g, " ").slice(0, 600)}; output: ${defaultRun.output()}`,
     );
     const paperCount = (homeHtml.match(/class="paper-item"/g) ?? []).length;

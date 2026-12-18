@@ -4,6 +4,7 @@ import type { TokenVault } from "../../../packages/token-vault/src/index.ts";
 import { escapeHtml, renderMarkdown } from "./markdown.ts";
 import { hasExplicitLocalMcpUrl, isLocalServersEnabled, resolveLocalMcpUrl } from "./local-mcp.ts";
 import type { HuggingFaceHomeState } from "./huggingface.ts";
+import type { GithubHomeState } from "./github.ts";
 
 export interface PostSummary {
   id: string;
@@ -513,8 +514,54 @@ export function renderHuggingFacePapersSection(papers: HuggingFaceHomeState): st
           .join("")}
         </ol>`;
   return `<section class="papers-section" id="huggingface-section" aria-label="Hugging Face papers">
-        <h2>Top 30 papers on Hugging Face</h2>
+        <h2>Top 10 papers on Hugging Face</h2>
         <p class="hint">Loaded over MCP from the hosted Hugging Face MCP server (no local process).</p>${error}${items}
+      </section>`;
+}
+
+export function renderGithubHomeSection(github: GithubHomeState): string {
+  const items =
+    !github.connected || github.repositories.length === 0
+      ? ""
+      : `\n        <ul class="repo-list">${github.repositories
+          .map((repo) => {
+            const title = repo.url
+              ? `<a href="${escapeHtml(repo.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(repo.name)}</a>`
+              : escapeHtml(repo.name);
+            const pushed = repo.pushedAt ? new Date(repo.pushedAt).toISOString().slice(0, 10) : "";
+            const meta = [pushed ? `pushed ${pushed}` : "", repo.stars !== null ? `${repo.stars} stars` : ""]
+              .filter((part) => part.length > 0)
+              .join(" · ");
+            return `\n          <li class="repo-item">
+            <h3 class="repo-name">${title}</h3>
+            ${meta ? `<p class="repo-meta">${escapeHtml(meta)}</p>` : ""}
+            ${repo.description ? `<p class="repo-description">${escapeHtml(repo.description)}</p>` : ""}
+          </li>`;
+          })
+          .join("")}
+        </ul>`;
+  if (!github.configured) {
+    return `<section class="github-section" id="github-section" aria-label="GitHub repositories">
+        <h2>Your GitHub repositories</h2>
+        <p class="hint">GitHub sign-in is not configured on this server (set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET).</p>
+      </section>`;
+  }
+  if (!github.connected) {
+    const error = github.error
+      ? `\n        <p class="notice">GitHub repositories are unavailable (${escapeHtml(github.error)}).</p>`
+      : "";
+    return `<section class="github-section" id="github-section" aria-label="GitHub repositories">
+        <h2>Your GitHub repositories</h2>
+        <button id="github-signin" type="button">Sign in with GitHub</button>
+        <p id="github-status" class="message" aria-live="polite"></p>${error}
+      </section>`;
+  }
+  return `<section class="github-section" id="github-section" aria-label="GitHub repositories">
+        <h2>Your GitHub repositories</h2>
+        <div class="mastodon-actions">
+          <button id="github-signout" type="button">Sign out</button>
+        </div>
+        <p id="github-status" class="message" aria-live="polite"></p>${items}
       </section>`;
 }
 
@@ -523,6 +570,7 @@ export function renderHomePage(
   gmail: GmailHomeState | null = null,
   mastodon: MastodonHomeState | null = null,
   papers: HuggingFaceHomeState | null = null,
+  github: GithubHomeState | null = null,
 ): string {
   const notice = listing.notice
     ? `\n      <aside class="notice">${escapeHtml(listing.notice)}</aside>`
@@ -539,6 +587,7 @@ export function renderHomePage(
       </article>`,
           )
           .join("");
+  const githubSection = github ? `\n      ${renderGithubHomeSection(github)}` : "";
   const gmailSection = gmail ? `\n      ${renderGmailSignInSection(gmail)}` : "";
   const mastodonSection = mastodon ? `\n      ${renderMastodonHomeSection(mastodon)}` : "";
   const papersSection = papers ? `\n      ${renderHuggingFacePapersSection(papers)}` : "";
@@ -547,16 +596,16 @@ export function renderHomePage(
     const body = `      <section class="blog-intro">
         <h1>Daily papers over MCP</h1>
         <p>This page is ordinary software loading live data over MCP from the hosted Hugging Face MCP server.</p>
-      </section>${papersSection}`;
-    return layout("Home", body, gmail !== null || mastodon !== null);
+      </section>${githubSection}${papersSection}`;
+    return layout("Home", body, gmail !== null || mastodon !== null || github !== null);
   }
   const body = `      <section class="blog-intro">
         <h1>Notes on connecting ordinary software</h1>
         <p>This blog is a normal website whose content is loaded over MCP from ${escapeHtml(sourceLabel(listing.source))}.</p>
-      </section>${gmailSection}${mastodonSection}${papersSection}${notice}
+      </section>${githubSection}${gmailSection}${mastodonSection}${papersSection}${notice}
       <section class="post-list" aria-label="Posts">${posts}
       </section>`;
-  return layout("Home", body, gmail !== null || mastodon !== null);
+  return layout("Home", body, gmail !== null || mastodon !== null || github !== null);
 }
 
 export function renderMastodonPostPage(post: MastodonPost): string {

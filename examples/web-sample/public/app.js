@@ -416,6 +416,49 @@ function initMastodon() {
   }
 }
 
+function initGithub() {
+  const status = document.getElementById("github-status");
+  const signIn = document.getElementById("github-signin");
+  const signOut = document.getElementById("github-signout");
+  const setStatus = (text, isError = false) => {
+    if (!status) return;
+    status.textContent = text;
+    status.classList.toggle("error", isError);
+  };
+  if (signIn) {
+    signIn.addEventListener("click", async () => {
+      signIn.disabled = true;
+      setStatus("Connecting…");
+      await connectTarget(
+        { profile: "github" },
+        {
+          status,
+          onConnected: () => {
+            window.location.reload();
+          },
+        },
+      );
+      signIn.disabled = false;
+    });
+  }
+  if (signOut) {
+    signOut.addEventListener("click", async () => {
+      signOut.disabled = true;
+      setStatus("Signing out…");
+      try {
+        await api("/api/disconnect", {
+          method: "POST",
+          body: JSON.stringify({ connection: "github", clearTokens: true }),
+        });
+        window.location.reload();
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : String(error), true);
+        signOut.disabled = false;
+      }
+    });
+  }
+}
+
 function initIntegrationsPage() {
   elements.connectForm.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -488,9 +531,14 @@ function initIntegrationsPage() {
   run();
 }
 
-if (document.getElementById("gmail-section") || document.getElementById("mastodon-section")) {
+if (
+  document.getElementById("gmail-section") ||
+  document.getElementById("mastodon-section") ||
+  document.getElementById("github-section")
+) {
   initGmail();
   initMastodon();
+  initGithub();
 } else {
   initIntegrationsPage();
 }

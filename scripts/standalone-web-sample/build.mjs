@@ -91,7 +91,8 @@ Double-click WebSample.exe. It starts the blog locally and opens your browser.
 
 - No Node.js, npm, or environment variables are required.
 - The site is served at http://127.0.0.1:8800 (if that port is busy, the next free port is used).
-- No local server is started: the home page loads the top 30 Hugging Face papers over MCP from the hosted Hugging Face MCP server (https://huggingface.co/mcp), and the Integrations page connects GitHub, Notion, Hugging Face, or any compatible MCP server by URL.
+- No local server is started: the home page loads the top 10 Hugging Face papers over MCP from the hosted Hugging Face MCP server (https://huggingface.co/mcp), and the Integrations page connects GitHub, Notion, Hugging Face, or any compatible MCP server by URL.
+- Optional: set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in the environment to show a "Your GitHub repositories" box on the home page (sign in / sign out; lists your 10 most recently pushed repositories over MCP).
 - Optional: set WEB_SAMPLE_START_LOCAL_SERVERS=1 in the environment to auto-start the bundled local MCP server (McpServer\\mcp-server.exe) for the offline blog feed, Gmail and Mastodon examples.
 - Pass --no-open to skip opening the browser (the URL is printed in the console).
 

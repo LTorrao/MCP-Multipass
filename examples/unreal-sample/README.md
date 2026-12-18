@@ -9,6 +9,7 @@ UnrealSample.uproject      # enables MCPMultipass
 Plugins/MCPMultipass/      # canonical plugin source (MCPMultipass.uplugin, Source/, README.md)
 Config/DefaultEngine.ini
 Config/DefaultGame.ini
+Config/DefaultInput.ini                 # legacy movement/look bindings for the showcase pawn
 Source/
   UnrealSample.Target.cs
   UnrealSampleEditor.Target.cs
@@ -17,10 +18,12 @@ Source/
   UnrealSample/McpSampleActor.h/.cpp      # AMcpSampleActor: Connect / ListTools / CallTool / Disconnect
   UnrealSample/McpNewsFeedActor.h/.cpp    # AMcpNewsFeedActor: in-game MCP news feed
   UnrealSample/McpNewsFeedHUD.h/.cpp      # AMcpNewsFeedHUD: canvas HUD rendering the feed
-  UnrealSample/McpSampleGameMode.h/.cpp   # AMcpSampleGameMode: spawns the feed actor + HUD
+  UnrealSample/McpShowcaseCharacter.h/.cpp # AMcpShowcaseCharacter: walkable showcase pawn
+  UnrealSample/McpShowcaseEnvironment.h/.cpp # AMcpShowcaseEnvironment: code-generated showcase scene
+  UnrealSample/McpSampleGameMode.h/.cpp   # AMcpSampleGameMode: spawns the feed actor + HUD + showcase scene
 ```
 
-The default game mode (`Config/DefaultEngine.ini` -> `GlobalDefaultGameMode=/Script/UnrealSample.McpSampleGameMode`) spawns `AMcpNewsFeedActor` and sets `AMcpNewsFeedHUD` as the HUD, so the news feed appears in any map without level setup.
+The default game mode (`Config/DefaultEngine.ini` -> `GlobalDefaultGameMode=/Script/UnrealSample.McpSampleGameMode`) spawns `AMcpNewsFeedActor`, sets `AMcpNewsFeedHUD` as the HUD, and spawns the code-generated showcase scene (`AMcpShowcaseEnvironment`) plus the walkable `AMcpShowcaseCharacter` pawn, so the news feed appears in any map without level setup.
 
 ## Build
 
@@ -126,12 +129,15 @@ For the packaged build, only the public client ID needs to be present in `Config
 
 2. Run the game (PIE in the editor, `UnrealSample.exe -game`, or the packaged build). The HUD shows `MCP NEWS FEED` (or `MCP NEWS FEED - REPOSITORIES`), the connection status, the device-flow prompt (verification URL + user code) when authorization is pending, and the feed list.
 3. Keys (both modes):
-   - `Up` / `Down` - select an entry
+   - `W` / `A` / `S` / `D` - move the character relative to the camera yaw
+   - `Mouse` - look around (yaw/pitch)
+   - `Space` - jump
+   - `Up` / `Down` - select a feed entry
    - `Enter` - posts: open the selected post (loads its body via `posts_get`) or go back; repositories: open the selected repository's description locally or go back
    - `Backspace` - go back to the feed list
    - `R` - refresh the feed (`posts_list` or the discovered repository listing tool)
 
-The HUD polls key state from the player controller, so it needs no input assets or UMG widgets (UMG via C++ was judged disproportionate for a demo feed).
+The scene behind the HUD is generated in C++ at begin play (no imported assets, no editor-time map changes): a large floor, a grid/stack of physics-enabled cubes in varied colors that the player can push around, and directional + point lights. The `Main` map stays the persistent level. Movement uses legacy axis/action bindings in `Config/DefaultInput.ini` on keys that do not overlap the HUD keys; the HUD still polls its keys from the player controller, so it needs no input assets or UMG widgets (UMG via C++ was judged disproportionate for a demo feed). Mouse capture is game-only so mouse-look works and HUD key polling continues to receive key state.
 
 ### Blueprint API (`AMcpNewsFeedActor`)
 

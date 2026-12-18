@@ -9,6 +9,8 @@
 /**
  * Default game mode for the sample: spawns AMcpNewsFeedActor in the level and uses
  * AMcpNewsFeedHUD so the in-game news feed shows up in any map without level setup.
+ * Also uses AMcpShowcaseCharacter as the default pawn and spawns AMcpShowcaseEnvironment
+ * (code-generated floor, physics cubes, lights) so the HUD renders over a playable scene.
  */
 UCLASS()
 class UNREALSAMPLE_API AMcpSampleGameMode : public AGameModeBase

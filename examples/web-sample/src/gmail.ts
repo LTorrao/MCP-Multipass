@@ -22,6 +22,28 @@ class GmailSignInRequiredError extends Error {
   }
 }
 
+export function isGmailAuthFailure(error: unknown): boolean {
+  if (error instanceof Error && error.name === "AuthRequiredError") return true;
+  const message = error instanceof Error ? error.message : String(error);
+  return /\b401\b|unauthori[sz]ed|invalid_grant|invalid_token|re-?authori[sz]/i.test(message);
+}
+
+async function clearGmailSession(host: BlogHost, connectionId: string | null): Promise<void> {
+  if (connectionId !== null) {
+    try {
+      await host.multipass.disconnect(connectionId);
+    } catch {
+      // Best effort: the connection is unusable either way.
+    }
+    host.metadata.delete(connectionId);
+  }
+  try {
+    await host.vault.deleteTokens(GMAIL_CONNECTION_ID);
+  } catch {
+    // Best effort: a failed delete must not crash the page.
+  }
+}
+
 function shortMessage(message: string): string {
   const singleLine = message.replace(/\s+/g, " ").trim();
   return singleLine.length > 160 ? `${singleLine.slice(0, 157)}...` : singleLine;
@@ -80,6 +102,9 @@ export async function ensureGmailConnection(host: BlogHost): Promise<GmailConnec
     }
     return { connected: true, connectionId };
   } catch (error) {
+    // The stored tokens could not reconnect silently; clear them so the page
+    // returns to the sign-in state instead of retrying a dead session forever.
+    await clearGmailSession(host, null);
     const message = error instanceof Error ? error.message : String(error);
     return { connected: false, connectionId: null, error: shortMessage(message) };
   }
@@ -133,6 +158,9 @@ export async function loadGmailHomeState(host: BlogHost): Promise<GmailHomeState
     const messages = await loadGmailMessages(host, connection.connectionId);
     return { configured: true, connected: true, messages };
   } catch (error) {
+    if (isGmailAuthFailure(error)) {
+      await clearGmailSession(host, connection.connectionId);
+    }
     const message = error instanceof Error ? error.message : String(error);
     return { configured: true, connected: false, messages: [], error: shortMessage(message) };
   }

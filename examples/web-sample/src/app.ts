@@ -22,7 +22,13 @@ import {
   submitFeedback,
 } from "./blog.ts";
 import { embeddedAssets } from "./embedded-assets.ts";
-import { ensureGmailConnection, isGmailConfigured, loadGmailHomeState, loadGmailMessage } from "./gmail.ts";
+import {
+  ensureGmailConnection,
+  isGmailAuthFailure,
+  isGmailConfigured,
+  loadGmailHomeState,
+  loadGmailMessage,
+} from "./gmail.ts";
 import { resolveLocalMcpUrl } from "./local-mcp.ts";
 
 export interface WebSampleOptions {
@@ -246,6 +252,19 @@ export class WebSampleApp {
           }
           htmlResponse(res, 200, renderMailPage(message));
         } catch (error) {
+          if (isGmailAuthFailure(error)) {
+            try {
+              await this.multipass.disconnect(connection.connectionId);
+            } catch {
+              // Best effort: the connection is unusable either way.
+            }
+            this.metadata.delete(connection.connectionId);
+            try {
+              await this.vault.deleteTokens("gmail");
+            } catch {
+              // Best effort cleanup.
+            }
+          }
           const detail = error instanceof Error ? error.message : String(error);
           htmlResponse(res, 404, renderErrorPage(404, `Could not load the Gmail message (${detail}).`));
         }

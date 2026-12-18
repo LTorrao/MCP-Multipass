@@ -361,6 +361,40 @@ test("connected Gmail lists emails on the home page, renders a message page, and
   }
 });
 
+test("a rejected Gmail token is cleared so the next visit offers sign-in again", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-gmail-rejected-"));
+  const vaultDir = join(dir, "vault");
+  const gmail = await startFakeGmailMcpServer({ acceptedToken: "different-valid-token" });
+  let web: WebSample | null = null;
+  try {
+    const vault = await seedGmailTokens(vaultDir);
+    web = await startWebSample(vaultDir, {
+      GMAIL_CLIENT_ID: "test-google-client-id",
+      GMAIL_CLIENT_SECRET: "test-google-client-secret",
+      GMAIL_MCP_URL: `${gmail.baseUrl}/mcp`,
+    });
+
+    const first = await fetch(`${web.baseUrl}/`);
+    assert.equal(first.status, 200);
+    const firstHome = await first.text();
+    assert.match(firstHome, /Sign in with Google/);
+    assert.doesNotMatch(firstHome, /Welcome to Gmail/);
+    assert.equal(firstHome.includes(GMAIL_TOKEN), false);
+    assert.equal(await vault.getTokens("gmail"), null);
+
+    const second = await fetch(`${web.baseUrl}/`);
+    assert.equal(second.status, 200);
+    const secondHome = await second.text();
+    assert.match(secondHome, /Sign in with Google/);
+    assert.equal(secondHome.includes(GMAIL_TOKEN), false);
+    assert.equal(gmail.seenTokens.length, 0);
+  } finally {
+    if (web) await web.stop();
+    await gmail.stop();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("a Gmail tool failure renders the signed-out state with a short error instead of crashing", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-gmail-error-"));
   const vaultDir = join(dir, "vault");

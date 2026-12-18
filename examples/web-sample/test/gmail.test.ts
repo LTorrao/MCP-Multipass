@@ -289,7 +289,7 @@ test("/api/profiles reports the gmail profile configured from env and leaves the
   }
 });
 
-test("configured but signed-out home shows the Google sign-in button while keeping the local posts", async () => {
+test("configured Gmail adds no box to the home page while keeping the local posts", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-gmail-signedout-"));
   const gmail = await startFakeGmailMcpServer();
   let web: WebSample | null = null;
@@ -302,7 +302,8 @@ test("configured but signed-out home shows the Google sign-in button while keepi
     const homeResponse = await fetch(`${web.baseUrl}/`);
     assert.equal(homeResponse.status, 200);
     const home = await homeResponse.text();
-    assert.match(home, /Sign in with Google/);
+    assert.doesNotMatch(home, /Sign in with Google/);
+    assert.doesNotMatch(home, /gmail-section/);
     assert.match(home, /A blog without a backend/);
     assert.equal(home.includes(GMAIL_TOKEN), false);
     assert.equal(gmail.seenTokens.length, 0);
@@ -313,7 +314,7 @@ test("configured but signed-out home shows the Google sign-in button while keepi
   }
 });
 
-test("connected Gmail lists emails on the home page, renders a message page, and sign-out clears tokens", async () => {
+test("connected Gmail keeps the home page and renders message pages, and disconnect clears tokens", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-gmail-inbox-"));
   const vaultDir = join(dir, "vault");
   const gmail = await startFakeGmailMcpServer();
@@ -329,16 +330,11 @@ test("connected Gmail lists emails on the home page, renders a message page, and
     const homeResponse = await fetch(`${web.baseUrl}/`);
     assert.equal(homeResponse.status, 200);
     const home = await homeResponse.text();
-    assert.match(home, /Welcome to Gmail/);
-    assert.match(home, /Second message/);
-    assert.match(home, /alice@example\.com/);
-    assert.match(home, /2026-01-02/);
-    assert.match(home, /First email snippet/);
-    assert.match(home, /href="\/mail\/msg-1"/);
-    assert.match(home, /Sign out/);
-    assert.doesNotMatch(home, /A blog without a backend/);
+    assert.doesNotMatch(home, /Welcome to Gmail/);
+    assert.doesNotMatch(home, /gmail-section/);
+    assert.doesNotMatch(home, /Sign in with Google/);
+    assert.match(home, /A blog without a backend/);
     assert.equal(home.includes(GMAIL_TOKEN), false);
-    assert.equal(gmail.seenTokens.includes(GMAIL_TOKEN), true);
 
     const messageResponse = await fetch(`${web.baseUrl}/mail/msg-1`);
     assert.equal(messageResponse.status, 200);
@@ -360,7 +356,7 @@ test("connected Gmail lists emails on the home page, renders a message page, and
     assert.equal(await vault.getTokens("gmail"), null);
 
     const signedOutHome = await (await fetch(`${web.baseUrl}/`)).text();
-    assert.match(signedOutHome, /Sign in with Google/);
+    assert.doesNotMatch(signedOutHome, /Sign in with Google/);
     assert.doesNotMatch(signedOutHome, /Welcome to Gmail/);
   } finally {
     if (web) await web.stop();
@@ -369,7 +365,7 @@ test("connected Gmail lists emails on the home page, renders a message page, and
   }
 });
 
-test("a rejected Gmail token is cleared so the next visit offers sign-in again", async () => {
+test("a rejected Gmail token is cleared when a message page fails to authenticate", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-gmail-rejected-"));
   const vaultDir = join(dir, "vault");
   const gmail = await startFakeGmailMcpServer({ acceptedToken: "different-valid-token" });
@@ -382,19 +378,22 @@ test("a rejected Gmail token is cleared so the next visit offers sign-in again",
       GMAIL_MCP_URL: `${gmail.baseUrl}/mcp`,
     });
 
-    const first = await fetch(`${web.baseUrl}/`);
-    assert.equal(first.status, 200);
-    const firstHome = await first.text();
-    assert.match(firstHome, /Sign in with Google/);
-    assert.doesNotMatch(firstHome, /Welcome to Gmail/);
-    assert.equal(firstHome.includes(GMAIL_TOKEN), false);
+    const first = await fetch(`${web.baseUrl}/mail/msg-1`);
+    const firstBody = await first.text();
+    assert.equal(first.status, 404);
+    assert.equal(firstBody.includes(GMAIL_TOKEN), false);
+    assert.match(firstBody, /Gmail is not connected/);
     assert.equal(await vault.getTokens("gmail"), null);
 
-    const second = await fetch(`${web.baseUrl}/`);
-    assert.equal(second.status, 200);
-    const secondHome = await second.text();
-    assert.match(secondHome, /Sign in with Google/);
-    assert.equal(secondHome.includes(GMAIL_TOKEN), false);
+    const second = await fetch(`${web.baseUrl}/mail/msg-1`);
+    assert.equal(second.status, 404);
+    const secondBody = await second.text();
+    assert.equal(secondBody.includes(GMAIL_TOKEN), false);
+
+    const home = await (await fetch(`${web.baseUrl}/`)).text();
+    assert.doesNotMatch(home, /Sign in with Google/);
+    assert.doesNotMatch(home, /Welcome to Gmail/);
+    assert.equal(home.includes(GMAIL_TOKEN), false);
     assert.equal(gmail.seenTokens.length, 0);
   } finally {
     if (web) await web.stop();
@@ -403,7 +402,7 @@ test("a rejected Gmail token is cleared so the next visit offers sign-in again",
   }
 });
 
-test("a Gmail tool failure renders the signed-out state with a short error instead of crashing", async () => {
+test("a Gmail tool failure renders a generic error page instead of crashing", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-gmail-error-"));
   const vaultDir = join(dir, "vault");
   const gmail = await startFakeGmailMcpServer({ failTools: true });
@@ -418,11 +417,16 @@ test("a Gmail tool failure renders the signed-out state with a short error inste
     const homeResponse = await fetch(`${web.baseUrl}/`);
     assert.equal(homeResponse.status, 200);
     const home = await homeResponse.text();
-    assert.match(home, /Sign in with Google/);
-    assert.match(home, /Gmail/);
-    assert.match(home, /unavailable|failed|error/i);
+    assert.doesNotMatch(home, /gmail-section/);
     assert.doesNotMatch(home, /Welcome to Gmail/);
     assert.equal(home.includes(GMAIL_TOKEN), false);
+
+    const failed = await fetch(`${web.baseUrl}/mail/msg-1`);
+    assert.equal(failed.status, 502);
+    const failedBody = await failed.text();
+    assert.match(failedBody, /Gmail is unavailable/i);
+    assert.doesNotMatch(failedBody, /Welcome to Gmail/);
+    assert.equal(failedBody.includes(GMAIL_TOKEN), false);
   } finally {
     if (web) await web.stop();
     await gmail.stop();
@@ -448,7 +452,7 @@ test("Gmail error pages never reflect the request id or raw upstream error detai
     assert.equal(home.includes("super-secret-refresh-value"), false);
     assert.equal(home.includes("refresh_token"), false);
     assert.equal(home.includes("super-secret-client-value"), false);
-    assert.match(home, /Gmail is unavailable/i);
+    assert.doesNotMatch(home, /gmail-section/);
 
     const injectedId = encodeURIComponent("<script>alert(1)</script>");
     const injected = await fetch(`${web.baseUrl}/mail/${injectedId}`);

@@ -370,7 +370,7 @@ test("/api/profiles includes the mastodon profile configured for judges", async 
   }
 });
 
-test("signed-out home shows the Mastodon sign-in button while keeping the local posts", async () => {
+test("configured Mastodon adds no box to the home page while keeping the local posts", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-mastodon-signedout-"));
   const fake = await startFakeMastodonMcpServer();
   let web: WebSample | null = null;
@@ -382,8 +382,8 @@ test("signed-out home shows the Mastodon sign-in button while keeping the local 
     const homeResponse = await fetch(`${web.baseUrl}/`);
     assert.equal(homeResponse.status, 200);
     const home = await homeResponse.text();
-    assert.match(home, /Sign in with Mastodon/);
-    assert.match(home, /mastodon-section/);
+    assert.doesNotMatch(home, /Sign in with Mastodon/);
+    assert.doesNotMatch(home, /mastodon-section/);
     assert.match(home, /A blog without a backend/);
     assert.equal(home.includes(MASTODON_TOKEN), false);
     assert.equal(fake.seenTokens.length, 0);
@@ -394,7 +394,7 @@ test("signed-out home shows the Mastodon sign-in button while keeping the local 
   }
 });
 
-test("connected Mastodon lists trending hashtags, renders a post page, and sign-out clears tokens", async () => {
+test("connected Mastodon renders a post page and sign-out clears tokens without adding a home box", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-mastodon-trends-"));
   const vaultDir = join(dir, "vault");
   const fake = await startFakeMastodonMcpServer();
@@ -409,22 +409,12 @@ test("connected Mastodon lists trending hashtags, renders a post page, and sign-
     const homeResponse = await fetch(`${web.baseUrl}/`);
     assert.equal(homeResponse.status, 200);
     const home = await homeResponse.text();
-    assert.match(home, /#introductions/);
-    assert.match(home, /#mastodon/);
-    assert.match(home, /href="https:\/\/mastodon\.example\/tags\/introductions"/);
-    assert.match(home, /42 posts/);
-    assert.match(home, /7 people today/);
-    assert.match(home, /Sign out/);
+    assert.doesNotMatch(home, /mastodon-section/);
     assert.doesNotMatch(home, /Sign in with Mastodon/);
-    // The home page no longer lists the account's posts.
+    assert.doesNotMatch(home, /#introductions/);
     assert.doesNotMatch(home, /href="\/status\/post-1"/);
     assert.equal(home.includes(MASTODON_TOKEN), false);
-    assert.equal(fake.seenTokens.includes(MASTODON_TOKEN), true);
-    assert.equal(fake.trendCalls.length > 0, true);
-    for (const call of fake.trendCalls) {
-      assert.equal(call.limit, 20);
-    }
-    assert.equal(fake.listCalls.length, 0);
+    assert.equal(fake.trendCalls.length, 0);
 
     const postResponse = await fetch(`${web.baseUrl}/status/post-1`);
     assert.equal(postResponse.status, 200);
@@ -434,6 +424,8 @@ test("connected Mastodon lists trending hashtags, renders a post page, and sign-
     assert.match(post, /Full text of Mastodon post 1 for the connected judge account\./);
     assert.match(post, /Back to the blog/);
     assert.equal(post.includes(MASTODON_TOKEN), false);
+    assert.equal(fake.seenTokens.includes(MASTODON_TOKEN), true);
+    assert.equal(fake.listCalls.length, 0);
 
     const missingResponse = await fetch(`${web.baseUrl}/status/does-not-exist`);
     assert.equal(missingResponse.status, 404);
@@ -456,7 +448,7 @@ test("connected Mastodon lists trending hashtags, renders a post page, and sign-
     assert.equal(await vault.getTokens("mastodon"), null);
 
     const signedOutHome = await (await fetch(`${web.baseUrl}/`)).text();
-    assert.match(signedOutHome, /Sign in with Mastodon/);
+    assert.doesNotMatch(signedOutHome, /Sign in with Mastodon/);
     assert.doesNotMatch(signedOutHome, /#introductions/);
   } finally {
     if (web) await web.stop();
@@ -465,7 +457,7 @@ test("connected Mastodon lists trending hashtags, renders a post page, and sign-
   }
 });
 
-test("a rejected Mastodon token is cleared so the next visit offers sign-in again", async () => {
+test("a rejected Mastodon token is cleared when a post page fails to authenticate", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-mastodon-rejected-"));
   const vaultDir = join(dir, "vault");
   const fake = await startFakeMastodonMcpServer({ acceptedToken: "different-valid-token" });
@@ -477,19 +469,21 @@ test("a rejected Mastodon token is cleared so the next visit offers sign-in agai
       MASTODON_MCP_URL: `${fake.baseUrl}/mcp`,
     });
 
-    const first = await fetch(`${web.baseUrl}/`);
-    assert.equal(first.status, 200);
-    const firstHome = await first.text();
-    assert.match(firstHome, /Sign in with Mastodon/);
-    assert.doesNotMatch(firstHome, /Full text of Mastodon post/);
-    assert.equal(firstHome.includes(MASTODON_TOKEN), false);
+    const first = await fetch(`${web.baseUrl}/status/post-1`);
+    assert.equal(first.status, 404);
+    const firstBody = await first.text();
+    assert.equal(firstBody.includes(MASTODON_TOKEN), false);
+    assert.match(firstBody, /Mastodon is not connected/);
     assert.equal(await vault.getTokens("mastodon"), null);
 
-    const second = await fetch(`${web.baseUrl}/`);
-    assert.equal(second.status, 200);
-    const secondHome = await second.text();
-    assert.match(secondHome, /Sign in with Mastodon/);
-    assert.equal(secondHome.includes(MASTODON_TOKEN), false);
+    const second = await fetch(`${web.baseUrl}/status/post-1`);
+    assert.equal(second.status, 404);
+    const secondBody = await second.text();
+    assert.equal(secondBody.includes(MASTODON_TOKEN), false);
+
+    const home = await (await fetch(`${web.baseUrl}/`)).text();
+    assert.doesNotMatch(home, /Sign in with Mastodon/);
+    assert.equal(home.includes(MASTODON_TOKEN), false);
     assert.equal(fake.seenTokens.length, 0);
   } finally {
     if (web) await web.stop();
@@ -519,8 +513,7 @@ test("Mastodon tool failures render generic errors without raw upstream details"
     assert.equal(home.includes(FAKE_CLIENT_SECRET), false);
     assert.equal(home.includes("super-secret-refresh-value"), false);
     assert.equal(home.includes("refresh_token"), false);
-    assert.match(home, /Mastodon is unavailable/i);
-    assert.doesNotMatch(home, /Full text of Mastodon post/);
+    assert.doesNotMatch(home, /mastodon-section/);
 
     const failed = await fetch(`${web.baseUrl}/status/post-1`);
     assert.equal(failed.status, 502);

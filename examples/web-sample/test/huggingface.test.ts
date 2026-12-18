@@ -309,9 +309,9 @@ test("WEB_SAMPLE_START_LOCAL_SERVERS=1 opts back into the local example servers 
 
     const home = await (await fetch(`${web.baseUrl}/`)).text();
     assert.match(home, /Connect anything, authorize anywhere/);
-    assert.match(home, /Sign in with Mastodon/);
-    assert.doesNotMatch(home, /Top 3 papers on Hugging Face/i);
-    assert.equal(hf.calls.length, 0);
+    assert.match(home, /Top 3 papers on Hugging Face/i);
+    assert.doesNotMatch(home, /Sign in with Mastodon/);
+    assert.equal(hf.calls.length > 0, true);
   } finally {
     if (web) await web.stop();
     await hf.stop();

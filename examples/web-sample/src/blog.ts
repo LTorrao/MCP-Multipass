@@ -414,11 +414,12 @@ function layout(
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>${escapeHtml(title)} — MCP Multipass Blog</title>
     <link rel="stylesheet" href="/styles.css" />
+    <link rel="icon" href="/icon.png" type="image/png" />
   </head>
   <body class="blog-body">
     <header class="site-header">
       <div class="site-header-inner">
-        <a class="site-title" href="/">MCP Multipass Blog</a>
+        <a class="site-title" href="/"><img class="site-logo" src="/icon.png" alt="" width="40" height="40" />MCP Multipass Blog</a>
         <nav class="site-nav" aria-label="Main">
           <a href="/">Home</a>
           <a href="/feedback">Feedback</a>
@@ -438,89 +439,6 @@ ${body}
 
 function sourceLabel(source: "local" | "notion"): string {
   return source === "notion" ? "Notion" : "the local custom server";
-}
-
-function renderGmailSignInSection(gmail: GmailHomeState): string {
-  const error = gmail.error
-    ? `\n        <p class="notice">Gmail is unavailable (${escapeHtml(gmail.error)}). Sign in again to reconnect.</p>`
-    : "";
-  return `<section class="mail-section" id="gmail-section" aria-label="Gmail">
-        <h2>Gmail</h2>
-        <p class="hint">Sign in with Google to read your inbox here instead of the local posts.</p>${error}
-        <button id="gmail-signin" type="button">Sign in with Google</button>
-        <p id="gmail-status" class="message" aria-live="polite"></p>
-      </section>`;
-}
-
-function renderGmailInboxSection(gmail: GmailHomeState): string {
-  const items =
-    gmail.messages.length === 0
-      ? `\n        <p class="hint">Your inbox has no messages to show.</p>`
-      : `\n        <ul class="mail-list">${gmail.messages
-          .map(
-            (message) => `\n          <li class="mail-item">
-            <h3 class="mail-subject"><a href="/mail/${encodeURIComponent(message.id)}">${escapeHtml(message.subject)}</a></h3>
-            <p class="mail-meta"><span class="mail-from">${escapeHtml(message.from)}</span>${message.date ? ` — <time datetime="${escapeHtml(message.date)}">${escapeHtml(message.date)}</time>` : ""}</p>
-            <p class="mail-snippet">${escapeHtml(message.snippet)}</p>
-          </li>`,
-          )
-          .join("")}
-        </ul>`;
-  return `<section class="mail-section" id="gmail-section" aria-label="Gmail inbox">
-        <div class="mail-header">
-          <h2>Inbox</h2>
-          <button id="gmail-signout" type="button">Sign out</button>
-        </div>
-        <p id="gmail-status" class="message" aria-live="polite"></p>${items}
-      </section>`;
-}
-
-export function renderMastodonSignInSection(mastodon: MastodonHomeState): string {
-  if (!mastodon.configured) {
-    return `<section class="mail-section" id="mastodon-section" aria-label="Mastodon">
-        <h2>Mastodon</h2>
-        <p class="hint">Mastodon is not configured on this server.</p>
-      </section>`;
-  }
-  const error = mastodon.error
-    ? `\n        <p class="notice">Mastodon is unavailable (${escapeHtml(mastodon.error)}). Sign in again to reconnect.</p>`
-    : "";
-  return `<section class="mail-section" id="mastodon-section" aria-label="Mastodon">
-        <h2>Mastodon</h2>
-        <p class="hint">Sign in with your Mastodon account to see the trending hashtags on your instance.</p>${error}
-        <button id="mastodon-signin" type="button">Sign in with Mastodon</button>
-        <p id="mastodon-status" class="message" aria-live="polite"></p>
-      </section>`;
-}
-
-export function renderMastodonTagsSection(mastodon: MastodonHomeState): string {
-  const items =
-    mastodon.tags.length === 0
-      ? `\n        <p class="hint">No trending hashtags right now.</p>`
-      : `\n        <ul class="mail-list">${mastodon.tags
-          .map((tag) => {
-            const label = `#${escapeHtml(tag.name)}`;
-            const heading = tag.url
-              ? `<a href="${escapeHtml(tag.url)}" target="_blank" rel="noopener noreferrer">${label}</a>`
-              : label;
-            return `\n          <li class="mail-item">
-            <h3 class="mail-subject">${heading}</h3>
-            <p class="mail-meta">${tag.uses} posts &middot; ${tag.accounts} people today</p>
-          </li>`;
-          })
-          .join("")}
-        </ul>`;
-  return `<section class="mail-section" id="mastodon-section" aria-label="Mastodon trending hashtags">
-        <div class="mail-header">
-          <h2>Mastodon trending hashtags</h2>
-          <button id="mastodon-signout" type="button">Sign out</button>
-        </div>
-        <p id="mastodon-status" class="message" aria-live="polite"></p>${items}
-      </section>`;
-}
-
-function renderMastodonHomeSection(mastodon: MastodonHomeState): string {
-  return mastodon.connected ? renderMastodonTagsSection(mastodon) : renderMastodonSignInSection(mastodon);
 }
 
 export function renderHuggingFacePapersSection(papers: HuggingFaceHomeState): string {
@@ -669,57 +587,12 @@ export function renderStackOverflowHomeSection(stackOverflow: StackOverflowHomeS
       </section>`;
 }
 
-export function renderNotionHomeSection(notion: NotionHomeState): string {
-  const items =
-    !notion.connected || notion.projects.length === 0
-      ? ""
-      : `\n        <ul class="notion-list">${notion.projects
-          .map((project) => {
-            const title = project.url
-              ? `<a href="${escapeHtml(project.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(project.title)}</a>`
-              : escapeHtml(project.title);
-            const kind = project.type === "database" ? "database" : "page";
-            return `\n          <li class="notion-item">
-            <h3 class="notion-title">${title}</h3>
-            <p class="notion-meta">${kind}</p>
-          </li>`;
-          })
-          .join("")}
-        </ul>`;
-  if (!notion.configured) {
-    return `<section class="notion-section" id="notion-section" aria-label="Your recent Notion projects">
-        <h2>Your recent Notion projects</h2>
-        <p class="hint">Notion sign-in is not configured on this server.</p>
-      </section>`;
-  }
-  if (!notion.connected) {
-    const error = notion.error
-      ? `\n        <p class="notice">Notion projects are unavailable (${escapeHtml(notion.error)}).</p>`
-      : "";
-    return `<section class="notion-section" id="notion-section" aria-label="Your recent Notion projects">
-        <h2>Your recent Notion projects</h2>
-        <button id="notion-signin" type="button">Sign in with Notion</button>
-        <p id="notion-status" class="message" aria-live="polite"></p>${error}
-      </section>`;
-  }
-  return `<section class="notion-section" id="notion-section" aria-label="Your recent Notion projects">
-        <h2>Your recent Notion projects</h2>
-        <div class="mastodon-actions">
-          <button id="notion-signout" type="button">Sign out</button>
-        </div>
-        <p id="notion-status" class="message" aria-live="polite"></p>${items}
-      </section>`;
-}
-
 export function renderHomePage(
   listing: BlogListing,
-  gmail: GmailHomeState | null = null,
-  mastodon: MastodonHomeState | null = null,
   papers: HuggingFaceHomeState | null = null,
   github: GithubHomeState | null = null,
   bluesky: BlueskyHomeState | null = null,
   stackOverflow: StackOverflowHomeState | null = null,
-  notion: NotionHomeState | null = null,
 ): string {
   const notice = listing.notice
     ? `\n      <aside class="notice">${escapeHtml(listing.notice)}</aside>`
@@ -736,35 +609,33 @@ export function renderHomePage(
       </article>`,
           )
           .join("");
+  const papersSection = papers ? `\n      ${renderHuggingFacePapersSection(papers)}` : "";
   const githubSection = github ? `\n      ${renderGithubHomeSection(github)}` : "";
   const blueskySection = bluesky ? `\n      ${renderBlueskyHomeSection(bluesky)}` : "";
   const stackOverflowSection = stackOverflow ? `\n      ${renderStackOverflowHomeSection(stackOverflow)}` : "";
-  const notionSection = notion ? `\n      ${renderNotionHomeSection(notion)}` : "";
-  const gmailSection = gmail ? `\n      ${renderGmailSignInSection(gmail)}` : "";
-  const mastodonSection = mastodon ? `\n      ${renderMastodonHomeSection(mastodon)}` : "";
-  const papersSection = papers ? `\n      ${renderHuggingFacePapersSection(papers)}` : "";
   const serviceGrid =
-    githubSection || papersSection || blueskySection || stackOverflowSection || notionSection
-      ? `\n      <div class="service-grid">${papersSection}${githubSection}${blueskySection}${stackOverflowSection}${notionSection}
+    papersSection || githubSection || blueskySection || stackOverflowSection
+      ? `\n      <div class="service-grid">${papersSection}${githubSection}${blueskySection}${stackOverflowSection}
       </div>`
       : "";
+  const includeAppScript = github !== null || stackOverflow !== null;
   const showBlog = papers === null || listing.posts.length > 0 || listing.notice !== undefined || listing.source === "notion";
   if (!showBlog) {
     const body = `      <section class="blog-intro">
         <h1>Daily things over MCP</h1>
-        <p>This page is ordinary software loading live data over MCP from Hugging Face, GitHub, Bluesky, Stack Overflow and Notion.</p>
+        <p>This page is ordinary software loading live data over MCP from Hugging Face, GitHub, Bluesky and Stack Overflow.</p>
       </section>${serviceGrid}`;
     const mainClass = serviceGrid ? "blog-main blog-main-wide" : "blog-main";
-    return layout("Home", body, gmail !== null || mastodon !== null || github !== null, mainClass);
+    return layout("Home", body, includeAppScript, mainClass);
   }
   const body = `      <section class="blog-intro">
         <h1>Notes on connecting ordinary software</h1>
         <p>This blog is a normal website whose content is loaded over MCP from ${escapeHtml(sourceLabel(listing.source))}.</p>
-      </section>${serviceGrid}${gmailSection}${mastodonSection}${notice}
+      </section>${serviceGrid}${notice}
       <section class="post-list" aria-label="Posts">${posts}
       </section>`;
   const mainClass = serviceGrid ? "blog-main blog-main-wide" : "blog-main";
-    return layout("Home", body, gmail !== null || mastodon !== null || github !== null, mainClass);
+  return layout("Home", body, includeAppScript, mainClass);
 }
 
 export function renderMastodonPostPage(post: MastodonPost): string {
@@ -787,15 +658,6 @@ ${paragraphs || "<p></p>"}
         </div>${external}
       </article>`;
   return layout("Mastodon post", body);
-}
-
-export function renderGmailInboxPage(gmail: GmailHomeState): string {
-  const body = `      <section class="blog-intro">
-        <h1>Your Gmail inbox</h1>
-        <p>Emails are loaded over MCP through MCP Multipass; sign-in tokens stay in the server-side vault.</p>
-      </section>
-      ${renderGmailInboxSection(gmail)}`;
-  return layout("Inbox", body, true);
 }
 
 export function renderMailPage(message: MailMessage): string {

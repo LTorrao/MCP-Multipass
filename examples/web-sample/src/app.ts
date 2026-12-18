@@ -14,7 +14,6 @@ import {
   loadBlogPosts,
   renderErrorPage,
   renderFeedbackPage,
-  renderGmailInboxPage,
   renderHomePage,
   renderMailPage,
   renderMastodonPostPage,
@@ -27,7 +26,6 @@ import {
   ensureGmailConnection,
   isGmailAuthFailure,
   isGmailConfigured,
-  loadGmailHomeState,
   loadGmailMessage,
   publicGmailError,
 } from "./gmail.ts";
@@ -35,7 +33,6 @@ import {
   ensureMastodonConnection,
   fetchMastodonOauthClient,
   isMastodonAuthFailure,
-  loadMastodonHomeState,
   loadMastodonPost,
   mastodonCallbackUrl,
   publicMastodonError,
@@ -55,7 +52,7 @@ import {
   resolveStackOverflowMcpUrl,
   STACKOVERFLOW_CONNECTION_ID,
 } from "./stackoverflow.ts";
-import { loadNotionHomeState, resolveNotionMcpUrl, NOTION_CONNECTION_ID } from "./notion.ts";
+import { resolveNotionMcpUrl, NOTION_CONNECTION_ID } from "./notion.ts";
 
 export interface WebSampleOptions {
   env?: Record<string, string | undefined>;
@@ -100,6 +97,7 @@ const STATIC_FILES: Record<string, { file: string; contentType: string }> = {
   "/index.html": { file: "index.html", contentType: "text/html; charset=utf-8" },
   "/app.js": { file: "app.js", contentType: "text/javascript; charset=utf-8" },
   "/styles.css": { file: "styles.css", contentType: "text/css; charset=utf-8" },
+  "/icon.png": { file: "icon.png", contentType: "image/png" },
 };
 
 function jsonResponse(res: ServerResponse, status: number, payload: unknown): void {
@@ -245,21 +243,12 @@ export class WebSampleApp {
       }
 
       if (method === "GET" && url.pathname === "/") {
-        const localEnabled = isLocalServersEnabled(this.env);
-        const gmail = localEnabled || isGmailConfigured(this.env) ? await loadGmailHomeState(this) : null;
-        const mastodon =
-          localEnabled || this._hasExplicitMastodonUrl() ? await loadMastodonHomeState(this) : null;
-        if (gmail?.connected) {
-          htmlResponse(res, 200, renderGmailInboxPage(gmail));
-          return;
-        }
         const listing = await loadBlogPosts(this);
-        const papers = localEnabled ? null : await loadHuggingFacePapers(this);
+        const papers = await loadHuggingFacePapers(this);
         const github = await loadGithubHomeState(this);
         const bluesky = await loadBlueskyHomeState(this);
         const stackOverflow = await loadStackOverflowHomeState(this);
-        const notion = await loadNotionHomeState(this);
-        htmlResponse(res, 200, renderHomePage(listing, gmail, mastodon, papers, github, bluesky, stackOverflow, notion));
+        htmlResponse(res, 200, renderHomePage(listing, papers, github, bluesky, stackOverflow));
         return;
       }
 

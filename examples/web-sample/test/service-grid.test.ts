@@ -238,7 +238,7 @@ async function seedTokens(vaultDir: string, connectionId: string, accessToken: s
   return vault;
 }
 
-test("home hero says Daily things over MCP and the five service boxes sit in a 5x1 row", async () => {
+test("home hero says Daily things over MCP and the four service boxes sit in a 4x1 row under the site logo", async () => {
   const bluesky = await startFakeBlueskyServer();
   const stackoverflow = await startFakeStackOverflowServer();
   const vaultDir = await mkdtemp(join(tmpdir(), "web-sample-grid-"));
@@ -254,7 +254,7 @@ test("home hero says Daily things over MCP and the five service boxes sit in a 5
     assert.match(html, /Daily things over MCP/);
     assert.match(
       html,
-      /This page is ordinary software loading live data over MCP from Hugging Face, GitHub, Bluesky, Stack Overflow and Notion/,
+      /This page is ordinary software loading live data over MCP from Hugging Face, GitHub, Bluesky and Stack Overflow\./,
     );
     assert.doesNotMatch(html, /Daily papers over MCP/);
     assert.match(html, /service-grid/);
@@ -262,7 +262,24 @@ test("home hero says Daily things over MCP and the five service boxes sit in a 5
     assert.match(html, /id="github-section"/);
     assert.match(html, /id="bluesky-section"/);
     assert.match(html, /id="stackoverflow-section"/);
-    assert.match(html, /id="notion-section"/);
+    // Exactly four boxes: Gmail, Mastodon and Notion stay off the home page.
+    assert.doesNotMatch(html, /id="gmail-section"/);
+    assert.doesNotMatch(html, /id="mastodon-section"/);
+    assert.doesNotMatch(html, /id="notion-section"/);
+    assert.equal([...html.matchAll(/<section class="[^"]*-section"/g)].length, 4);
+    // The header shows the Multipass icon left of the site title and as favicon.
+    assert.match(html, /<link rel="icon" href="\/icon\.png" type="image\/png" \/>/);
+    assert.match(
+      html,
+      /<a class="site-title" href="\/"><img class="site-logo" src="\/icon\.png" alt="" width="40" height="40" \/>MCP Multipass Blog<\/a>/,
+    );
+    const iconResponse = await fetch(`${sample.baseUrl}/icon.png`);
+    assert.equal(iconResponse.status, 200);
+    assert.equal(iconResponse.headers.get("content-type"), "image/png");
+    const iconBytes = new Uint8Array(await iconResponse.arrayBuffer());
+    assert.equal(iconBytes.length > 0, true);
+    assert.equal(iconBytes[0], 0x89);
+    assert.equal(iconBytes[1], 0x50);
   } finally {
     await sample?.stop();
     await bluesky.stop();
@@ -329,7 +346,7 @@ test("the Bluesky box shows the top 10 trending topics with no sign-in", async (
   }
 });
 
-test("connected Notion shows the 10 most recent projects with sign out", async () => {
+test("a connected Notion adds no box to the home page", async () => {
   const notion = await startFakeNotionServer();
   const vaultDir = await mkdtemp(join(tmpdir(), "web-sample-notion-"));
   await seedTokens(vaultDir, "notion", "notion-test-access-token");
@@ -339,36 +356,13 @@ test("connected Notion shows the 10 most recent projects with sign out", async (
     const response = await fetch(`${sample.baseUrl}/`);
     assert.equal(response.status, 200);
     const html = await response.text();
-    assert.match(html, /Your recent Notion projects/);
-    // The listing is capped at 10 projects even when the server returns more.
-    const notionItems = [...html.matchAll(/notion-item/g)].length;
-    assert.equal(notionItems, 10);
-    assert.match(html, /Project 01/);
-    assert.doesNotMatch(html, /Project 11/);
-    assert.doesNotMatch(html, /Project 12/);
-    assert.match(html, /notion-signout/);
-    assert.equal(notion.seenListArgs.length, 1);
-    assert.equal(notion.seenListArgs[0]?.source, "recent");
-    assert.equal(notion.seenListArgs[0]?.limit, 10);
-  } finally {
-    await sample?.stop();
-    await notion.stop();
-    await rm(vaultDir, { recursive: true, force: true });
-  }
-});
-
-test("signed-out home shows a Notion sign-in control instead of projects", async () => {
-  const notion = await startFakeNotionServer();
-  const vaultDir = await mkdtemp(join(tmpdir(), "web-sample-notion-out-"));
-  let sample: WebSample | null = null;
-  try {
-    sample = await startWebSample(vaultDir, { NOTION_MCP_URL: `${notion.baseUrl}/mcp` });
-    const response = await fetch(`${sample.baseUrl}/`);
-    assert.equal(response.status, 200);
-    const html = await response.text();
-    assert.match(html, /Sign in with Notion/);
-    assert.match(html, /notion-signin/);
+    assert.doesNotMatch(html, /notion-section/);
+    assert.doesNotMatch(html, /Your recent Notion projects/);
+    assert.doesNotMatch(html, /notion-signout/);
+    assert.doesNotMatch(html, /notion-signin/);
     assert.doesNotMatch(html, /notion-item/);
+    assert.equal(html.includes("notion-test-access-token"), false);
+    assert.equal(notion.seenListArgs.length, 0);
   } finally {
     await sample?.stop();
     await notion.stop();

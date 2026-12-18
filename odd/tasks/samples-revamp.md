@@ -28,7 +28,7 @@ T1 | S4, S5 | inline | Add `posts` and `tasks` toolsets to the local custom MCP 
 T2 | S4 | worker | Blog skin for the TypeScript web sample: site UI, Integrations page, posts-over-MCP CMS (local + Notion sync), GitHub feedback | commit: 59a7a25
 T3 | S5 | worker | WPF todo desktop app (`examples/dotnet-wpf-todo`) with MCP task sync | commit: 0576dde
 T4 | S3, S6 | worker | Verify `MCPMultipass` plugin on UE 5.9.0-preview-1; restructure for packaging; headless smoke | commit: 9e12b98
-T5 | S2, S6 | worker | Package Windows zip of the game; prepare GitHub Release assets (publish only on explicit user go) | commit: pending
+T5 | S2, S6 | worker | In-game MCP news feed HUD (posts_list/posts_get) + project Main map; package Windows zip of the game; prepare GitHub Release assets (publish only on explicit user go) | commit: 7fbf36f, e9d0873, e3a8859, packaging in progress
 
 ## Log
 
@@ -36,3 +36,7 @@ L1 — User's original request verbatim:
 "I want the judges to get a feel of what it would be like to integrate a service or several services to a common website, a common app, and a common unreal game (also, a compiled and runnable game, not an unreal engine level that requires installing the engine to run (also, I prefer UE5.9, please). So, I need to improve the samples, please. Make the wepage feel like a common webpage (for instance, a blog, or a shop, etc); make the app feel like a common app (such as a todo list app, etc), and the game could be an Unreal Engine sample to which we would add services via our solution)"
 
 L2 — Decisions: webpage skin "Blog (Notion CMS)"; C# app "WPF desktop GUI"; engine "(custom) X:\UnrealEngine-5.9.0-preview-1"; game delivery "Packaged zip + Release".
+
+L3 — Native review stop: whole-range start (`11410db..HEAD`, 4,328 authored lines) returned `lens_context_budget_exceeded` at preflight; no authority created. Plan: per-commit review candidates once packaging settles.
+
+L4 — Editor python run generated an Android file server SecurityToken in `DefaultEngine.ini`; removed in `e3a8859` (earlier commit `e9d0873` still carries it in history; not a real credential, left rather than force-pushing).

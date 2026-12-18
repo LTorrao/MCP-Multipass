@@ -248,3 +248,49 @@ test("SDK runs discovery, PKCE authorization, token vault storage, and authorize
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("SDK per-connection callbackUrl uses the fixed loopback port", async () => {
+  const fixture = await startSpawnedServer(oauthFixturePath);
+  const authServer = await startAuthGatedMcpServer(fixture.baseUrl);
+  const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-sdk-callback-"));
+  try {
+    const vault = new TokenVault({
+      keyFilePath: join(dir, "vault.key"),
+      vaultFilePath: join(dir, "vault.json"),
+    });
+    const fixedPort = await freePort();
+    const expectedRedirect = `http://127.0.0.1:${fixedPort}/callback`;
+    const authorizationUrls: string[] = [];
+    const multipass = new Multipass({
+      appName: "SDK Callback Test",
+      vault,
+      env: {},
+      authorize: async (authorizationUrl) => {
+        authorizationUrls.push(authorizationUrl);
+        const response = await fetch(authorizationUrl, { redirect: "manual" });
+        assert.equal(response.status, 302);
+        const location = response.headers.get("location");
+        assert(location);
+        const callback = await fetch(location);
+        assert.equal(callback.status, 200);
+      },
+    });
+    const connectionId = await multipass.connect(
+      {
+        url: `${authServer.baseUrl}/mcp`,
+        scopes: ["mcp:tools"],
+        client: { clientId: "mcp-multipass-test-client" },
+      },
+      { callbackUrl: expectedRedirect },
+    );
+    assert.equal(authorizationUrls.length, 1);
+    const authorizationUrl = new URL(authorizationUrls[0] ?? "");
+    assert.equal(authorizationUrl.searchParams.get("redirect_uri"), expectedRedirect);
+    const tools = await multipass.tools.list(connectionId);
+    assert.ok(tools.some((tool) => tool.name === "echo"));
+  } finally {
+    await authServer.stop();
+    await fixture.stop();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

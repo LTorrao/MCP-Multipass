@@ -38,6 +38,7 @@ export interface ConnectOptions {
   scopes?: string[];
   client?: ClientConfig;
   resource?: string;
+  callbackUrl?: string;
   authorize?: (authorizationUrl: string) => Promise<void>;
 }
 
@@ -172,7 +173,7 @@ export class Multipass {
         console.log(`Open this URL to authorize ${this._appName}: ${authorizationUrl}`);
       });
 
-    const authorized = await this._authorizeConnection(profile, id, authError, authorizeHook);
+    const authorized = await this._authorizeConnection(profile, id, authError, authorizeHook, options.callbackUrl);
     this._storeState(authorized);
     return id;
   }
@@ -182,6 +183,7 @@ export class Multipass {
     id: string,
     authError: AuthRequiredError,
     authorizeHook: (authorizationUrl: string) => Promise<void>,
+    callbackUrlOverride?: string,
   ): Promise<ConnectionState> {
     const resourceMetadata = await discoverProtectedResourceMetadata(profile.url, {
       fetchImpl: this._fetchImpl,
@@ -197,7 +199,7 @@ export class Multipass {
       allowLoopback: this._allowLoopback,
     });
 
-    const callbackPort = this._resolveCallbackPort();
+    const callbackPort = this._resolveCallbackPort(callbackUrlOverride);
     const callbackServer = await startLoopbackCallbackServer({ host: "127.0.0.1", port: callbackPort, path: "/callback" });
     try {
       const scopes = profile.scopes ?? resourceMetadata.scopes_supported;
@@ -295,11 +297,12 @@ export class Multipass {
     }
   }
 
-  _resolveCallbackPort(): number {
-    if (this._callbackUrl === undefined) return 0;
+  _resolveCallbackPort(callbackUrlOverride?: string): number {
+    const callbackUrl = callbackUrlOverride ?? this._callbackUrl;
+    if (callbackUrl === undefined) return 0;
     let url: URL;
     try {
-      url = new URL(this._callbackUrl);
+      url = new URL(callbackUrl);
     } catch {
       throw new Error("callbackUrl is not a valid URL");
     }

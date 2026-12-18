@@ -19,6 +19,7 @@ import {
   renderPostPage,
   submitFeedback,
 } from "./blog.ts";
+import { embeddedAssets } from "./embedded-assets.ts";
 import { resolveLocalMcpUrl } from "./local-mcp.ts";
 
 export interface WebSampleOptions {
@@ -187,7 +188,9 @@ export class WebSampleApp {
     };
     if (options.callbackUrl !== undefined) multipassOptions.callbackUrl = options.callbackUrl;
     this.multipass = new Multipass(multipassOptions);
-    this.publicDir = options.publicDir ?? fileURLToPath(new URL("../public/", import.meta.url));
+    // Inside the standalone packaged exe import.meta.url is not a file URL; static
+    // assets come from the embedded map instead of the public directory.
+    this.publicDir = options.publicDir ?? (embeddedAssets ? "" : fileURLToPath(new URL("../public/", import.meta.url)));
     this.metadata = new Map();
     this.attempts = new Map();
   }
@@ -383,7 +386,10 @@ export class WebSampleApp {
 
       if (method === "GET" && Object.prototype.hasOwnProperty.call(STATIC_FILES, url.pathname)) {
         const entry = STATIC_FILES[url.pathname]!;
-        const content = await readFile(resolve(this.publicDir, entry.file));
+        const embedded = embeddedAssets?.[entry.file];
+        const content = embedded !== undefined
+          ? Buffer.from(embedded, "base64")
+          : await readFile(resolve(this.publicDir, entry.file));
         res.writeHead(200, {
           "content-type": entry.contentType,
           "content-length": content.length,

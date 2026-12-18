@@ -1,14 +1,13 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
 import { connect } from "node:net";
+import { dirname, join } from "node:path";
+import { isSea } from "node:sea";
 import { fileURLToPath } from "node:url";
 
 export const DEFAULT_LOCAL_MCP_PORT = 8786;
 export const DEFAULT_LOCAL_MCP_URL = `http://127.0.0.1:${DEFAULT_LOCAL_MCP_PORT}/mcp`;
-
-const CUSTOM_SERVER_PATH = fileURLToPath(
-  new URL("../../custom-mcp-server/src/server.ts", import.meta.url),
-);
 
 export function defaultLocalMcpUrl(env: Record<string, string | undefined>): string {
   const port = env.LOCAL_MCP_PORT?.trim();
@@ -72,6 +71,31 @@ function killChild(child: ChildProcess): Promise<void> {
 }
 
 /**
+ * Inside the standalone packaged executable (Node SEA) the bundled local MCP
+ * server is a sibling `McpServer/mcp-server.exe`; in the normal Node workflow
+ * it is the TypeScript source run by the same node binary.
+ */
+function resolveLocalServerLaunch(): { command: string; args: string[] } {
+  if (isSea()) {
+    const exeDir = dirname(process.execPath);
+    const candidates = [
+      join(exeDir, "McpServer", "mcp-server.exe"),
+      join(exeDir, "..", "McpServer", "mcp-server.exe"),
+    ];
+    for (const candidate of candidates) {
+      if (existsSync(candidate)) {
+        return { command: candidate, args: [] };
+      }
+    }
+    throw new Error(
+      `Bundled local MCP server not found next to the executable (looked for ${candidates.join(", ")})`,
+    );
+  }
+  const customServerPath = fileURLToPath(new URL("../../custom-mcp-server/src/server.ts", import.meta.url));
+  return { command: process.execPath, args: [customServerPath] };
+}
+
+/**
  * Starts the bundled local custom MCP server only when the configured target is
  * the default local URL and nothing is already listening there. Non-default URLs
  * are never auto-spawned. Returns null when no child process is owned.
@@ -87,7 +111,8 @@ export async function ensureLocalMcpServer(
   const port = Number(parsed.port || (parsed.protocol === "https:" ? "443" : "80"));
   if (await isListening(host, port)) return null;
 
-  const child = spawn(process.execPath, [CUSTOM_SERVER_PATH], {
+  const launch = resolveLocalServerLaunch();
+  const child = spawn(launch.command, launch.args, {
     env: {
       ...process.env,
       ...env,

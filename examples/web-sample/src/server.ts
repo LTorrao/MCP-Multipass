@@ -1,11 +1,12 @@
+import { spawn } from "node:child_process";
 import { createServer } from "node:http";
+import type { Server } from "node:http";
 import { readFile } from "node:fs/promises";
+import { isSea } from "node:sea";
 import { fileURLToPath } from "node:url";
 import { createWebSampleApp } from "./app.ts";
 import { ensureLocalMcpServer } from "./local-mcp.ts";
 import type { ManagedLocalMcpServer } from "./local-mcp.ts";
-
-const ENV_FILE_PATH = fileURLToPath(new URL("../.env.local", import.meta.url));
 
 function parseEnvFile(text: string): Record<string, string> {
   const result: Record<string, string> = {};
@@ -29,9 +30,10 @@ function parseEnvFile(text: string): Record<string, string> {
 }
 
 async function loadLocalEnv(): Promise<Record<string, string>> {
-  if (process.env.WEB_SAMPLE_DISABLE_DOTENV === "1") return {};
+  if (process.env.WEB_SAMPLE_DISABLE_DOTENV === "1" || isSea()) return {};
+  const envFilePath = fileURLToPath(new URL("../.env.local", import.meta.url));
   try {
-    const text = await readFile(ENV_FILE_PATH, "utf8");
+    const text = await readFile(envFilePath, "utf8");
     return parseEnvFile(text);
   } catch (error) {
     if ((error as { code?: string }).code === "ENOENT") return {};
@@ -39,11 +41,66 @@ async function loadLocalEnv(): Promise<Record<string, string>> {
   }
 }
 
+/**
+ * Listens on the requested port; when the port was not explicitly configured and
+ * is already taken, tries the next few ports so a double-clicked executable
+ * still starts instead of failing.
+ */
+function listenWithFallback(server: Server, host: string, basePort: number, explicitPort: boolean): Promise<number> {
+  const maxAttempts = explicitPort ? 1 : 10;
+  return new Promise((resolvePort, rejectPort) => {
+    let attempt = 0;
+    const tryListen = (): void => {
+      const candidate = basePort + attempt;
+      const onError = (error: NodeJS.ErrnoException): void => {
+        server.removeListener("listening", onListening);
+        if (error.code === "EADDRINUSE" && attempt + 1 < maxAttempts) {
+          attempt += 1;
+          tryListen();
+          return;
+        }
+        rejectPort(error);
+      };
+      const onListening = (): void => {
+        server.removeListener("error", onError);
+        const address = server.address();
+        resolvePort(typeof address === "object" && address !== null ? address.port : candidate);
+      };
+      server.once("error", onError);
+      server.once("listening", onListening);
+      server.listen(candidate, host);
+    };
+    tryListen();
+  });
+}
+
+/** Opens the default browser for the given URL (best effort, never fatal). */
+function openBrowser(url: string): void {
+  try {
+    const platform = process.platform;
+    const command = platform === "win32" ? "cmd" : platform === "darwin" ? "open" : "xdg-open";
+    const commandArgs = platform === "win32" ? ["/c", "start", "", url] : [url];
+    const child = spawn(command, commandArgs, { detached: true, stdio: "ignore" });
+    child.on("error", () => {
+      // Opening the browser is optional; the URL is printed to the console.
+    });
+    child.unref();
+  } catch {
+    // Best effort only.
+  }
+}
+
 async function main(): Promise<void> {
   const fileEnv = await loadLocalEnv();
   const env: Record<string, string | undefined> = { ...fileEnv, ...process.env };
-  const port = Number(env.PORT ?? "8800");
+  const explicitPort = env.PORT !== undefined && env.PORT.trim() !== "";
+  const basePort = Number(env.PORT ?? "8800");
   const host = env.HOST ?? "127.0.0.1";
+  const args = process.argv.slice(2);
+  const shouldOpenBrowser =
+    (isSea() || args.includes("--open")) &&
+    !args.includes("--no-open") &&
+    env.WEB_SAMPLE_NO_OPEN !== "1";
   const app = createWebSampleApp({
     env,
     vaultDir: env.WEB_SAMPLE_VAULT_DIR,
@@ -72,11 +129,12 @@ async function main(): Promise<void> {
     });
   });
 
-  server.listen(port, host, () => {
-    const address = server.address();
-    const actualPort = typeof address === "object" && address !== null ? address.port : port;
-    console.log(`MCP Multipass web sample listening on http://${host}:${actualPort}`);
-  });
+  const actualPort = await listenWithFallback(server, host, basePort, explicitPort);
+  const url = `http://${host}:${actualPort}`;
+  console.log(`MCP Multipass web sample listening on ${url}`);
+  if (shouldOpenBrowser) {
+    openBrowser(url);
+  }
 
   let shuttingDown = false;
   async function shutdown(): Promise<void> {

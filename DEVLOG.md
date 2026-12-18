@@ -49,6 +49,11 @@ Out of sprint scope: React/Vue/Angular components, hosted service registry, full
 - Submission-ready checks re-run: `node tests/scripts/run-all.ts` 50/50 pass (unit 32, integration 3, conformance 5, security 8, interop 2); C# SDK runner 8/8 pass.
 - GitHub and Notion live OAuth flows verified end-to-end (token stored/refreshable, tools listed and called); loopback callback wait raised to 10 minutes (`59fd695`).
 
+## 2026-12-18 — Papers trimmed to top 3; GitHub box retitled
+
+- The Hugging Face box now shows the top 3 daily papers (`HUGGINGFACE_PAPERS_LIMIT = 3`); the box heading reads "Top 3 papers on Hugging Face".
+- The GitHub box heading now says what it lists: "Your 10 most recent GitHub projects".
+
 ## 2026-12-18 — Notion home box and a five-column service grid
 
 - Added a fifth home box, "Your recent Notion projects" (`src/notion.ts`): sign in / sign out from the page against the official hosted Notion MCP server (`https://mcp.notion.com/mcp`), listing the user's 10 most recent projects with `notion-list-pages {source: "recent", limit: 10}`. Chosen over date-sorted `notion-search` because last-edited sorting needs a Business/Enterprise plan; the recent list works on every plan. Probed live: 401 unauthenticated, full RFC 9728/8414 metadata, DCR at `/register`.

@@ -212,7 +212,7 @@ async function isListening(port: number): Promise<boolean> {
   });
 }
 
-test("default run starts no local servers, offers remote presets, and renders the top 10 Hugging Face papers over MCP", async () => {
+test("default run starts no local servers, offers remote presets, and renders the top 3 Hugging Face papers over MCP", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-hf-default-"));
   const localPort = await freePort();
   const gmailPort = await freePort();
@@ -249,14 +249,15 @@ test("default run starts no local servers, offers remote presets, and renders th
     const homeResponse = await fetch(`${web.baseUrl}/`);
     assert.equal(homeResponse.status, 200);
     const home = await homeResponse.text();
-    assert.match(home, /Top 10 papers on Hugging Face/i);
+    assert.match(home, /Top 3 papers on Hugging Face/i);
     assert.match(home, /Top paper number 1 about MCP/);
-    assert.match(home, /Top paper number 10 about MCP/);
+    assert.match(home, /Top paper number 3 about MCP/);
+    assert.doesNotMatch(home, /Top paper number 4 about MCP/);
     assert.doesNotMatch(home, /Top paper number 31/);
     assert.match(home, /href="https:\/\/huggingface\.co\/papers\/2612\.10001"/);
-    assert.match(home, /10 upvotes/);
+    assert.match(home, /8 upvotes/);
     assert.ok(
-      home.indexOf("Top paper number 1 about MCP") < home.indexOf("Top paper number 10 about MCP"),
+      home.indexOf("Top paper number 1 about MCP") < home.indexOf("Top paper number 3 about MCP"),
       "papers should render in server order (highest upvotes first)",
     );
     assert.doesNotMatch(home, /Sign in with Mastodon/);
@@ -265,7 +266,7 @@ test("default run starts no local servers, offers remote presets, and renders th
     const hfCall = hf.calls.find((call) => call.name === "hf_fs");
     assert.ok(hfCall, "home should call hf_fs over MCP");
     assert.deepEqual(hfCall.arguments, {
-      operations: [{ cmd: "ls", args: ["hf://papers/daily/latest", "--limit", "10"] }],
+      operations: [{ cmd: "ls", args: ["hf://papers/daily/latest", "--limit", "3"] }],
     });
 
     const mastodonConnect = await postJson(`${web.baseUrl}/api/connections`, { profile: "mastodon" });
@@ -309,7 +310,7 @@ test("WEB_SAMPLE_START_LOCAL_SERVERS=1 opts back into the local example servers 
     const home = await (await fetch(`${web.baseUrl}/`)).text();
     assert.match(home, /Connect anything, authorize anywhere/);
     assert.match(home, /Sign in with Mastodon/);
-    assert.doesNotMatch(home, /Top 10 papers on Hugging Face/i);
+    assert.doesNotMatch(home, /Top 3 papers on Hugging Face/i);
     assert.equal(hf.calls.length, 0);
   } finally {
     if (web) await web.stop();
@@ -336,7 +337,7 @@ test("default home still renders when the Hugging Face MCP server is unreachable
     const homeResponse = await fetch(`${web.baseUrl}/`);
     assert.equal(homeResponse.status, 200);
     const home = await homeResponse.text();
-    assert.match(home, /Top 10 papers on Hugging Face/i);
+    assert.match(home, /Top 3 papers on Hugging Face/i);
     assert.match(home, /unavailable/i);
   } finally {
     if (web) await web.stop();

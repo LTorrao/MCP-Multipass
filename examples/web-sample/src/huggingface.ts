@@ -3,7 +3,7 @@ import { findConnection } from "./blog.ts";
 
 export const HUGGINGFACE_CONNECTION_ID = "huggingface";
 export const HUGGINGFACE_MCP_URL = "https://huggingface.co/mcp";
-export const HUGGINGFACE_PAPERS_LIMIT = 10;
+export const HUGGINGFACE_PAPERS_LIMIT = 3;
 
 export function resolveHuggingFaceMcpUrl(env: Record<string, string | undefined>): string {
   const configured = env.HF_MCP_URL?.trim();

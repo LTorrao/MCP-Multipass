@@ -549,7 +549,7 @@ export function renderHuggingFacePapersSection(papers: HuggingFaceHomeState): st
           .join("")}
         </ol>`;
   return `<section class="papers-section" id="huggingface-section" aria-label="Hugging Face papers">
-        <h2>Top 10 papers on Hugging Face</h2>
+        <h2>Top 3 papers on Hugging Face</h2>
         <p class="hint">Loaded over MCP from the hosted Hugging Face MCP server (no local process).</p>${error}${items}
       </section>`;
 }
@@ -577,7 +577,7 @@ export function renderGithubHomeSection(github: GithubHomeState): string {
         </ul>`;
   if (!github.configured) {
     return `<section class="github-section" id="github-section" aria-label="GitHub repositories">
-        <h2>Your GitHub repositories</h2>
+        <h2>Your 10 most recent GitHub projects</h2>
         <p class="hint">GitHub sign-in is not configured on this server (set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET).</p>
       </section>`;
   }
@@ -586,13 +586,13 @@ export function renderGithubHomeSection(github: GithubHomeState): string {
       ? `\n        <p class="notice">GitHub repositories are unavailable (${escapeHtml(github.error)}).</p>`
       : "";
     return `<section class="github-section" id="github-section" aria-label="GitHub repositories">
-        <h2>Your GitHub repositories</h2>
+        <h2>Your 10 most recent GitHub projects</h2>
         <button id="github-signin" type="button">Sign in with GitHub</button>
         <p id="github-status" class="message" aria-live="polite"></p>${error}
       </section>`;
   }
   return `<section class="github-section" id="github-section" aria-label="GitHub repositories">
-        <h2>Your GitHub repositories</h2>
+        <h2>Your 10 most recent GitHub projects</h2>
         <div class="mastodon-actions">
           <button id="github-signout" type="button">Sign out</button>
         </div>

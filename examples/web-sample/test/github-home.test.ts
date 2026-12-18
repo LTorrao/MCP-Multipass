@@ -219,7 +219,7 @@ test("default home shows the signed-in user's 10 most recently pushed repositori
     const response = await fetch(`${sample.baseUrl}/`);
     assert.equal(response.status, 200);
     const html = await response.text();
-    assert.match(html, /Your GitHub repositories/);
+    assert.match(html, /Your 10 most recent GitHub projects/);
     assert.match(html, /repo-01/);
     // The listing is capped at 10 repositories even when the server returns more.
     const repoItems = [...html.matchAll(/repo-item/g)].length;

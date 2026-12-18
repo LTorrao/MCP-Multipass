@@ -48,3 +48,20 @@ Out of sprint scope: React/Vue/Angular components, hosted service registry, full
 - Live presentation shot list and narration: `docs/DEMO_SCRIPT.md`; the live presentation itself remains a human step.
 - Submission-ready checks re-run: `node tests/scripts/run-all.ts` 50/50 pass (unit 32, integration 3, conformance 5, security 8, interop 2); C# SDK runner 8/8 pass.
 - GitHub and Notion live OAuth flows verified end-to-end (token stored/refreshable, tools listed and called); loopback callback wait raised to 10 minutes (`59fd695`).
+
+## 2026-12-18
+
+### Samples revamp (branch `ODD`, feature doc `odd/tasks/samples-revamp.md`)
+
+| Slice | Commit | Outcome |
+|---|---|---|
+| T1 | `e7cca6a` | Custom MCP server gains `posts_list`, `posts_get` (3 seeded posts) and `tasks_list/create/update/delete` (in-memory, validation). |
+| T2 | `59a7a25` | Web sample becomes a server-rendered blog: home, post pages (safe minimal markdown), feedback page, `/integrations` panel. Posts over MCP (`posts_list`) with local default and Notion adapter; feedback files GitHub issues; all `/api/...` endpoints preserved. |
+| T3 | `0576dde` | New `examples/dotnet-wpf-todo`: WPF todo app with local JSON store, Integrations panel and `tasks_*` sync over MCP Multipass. |
+| T4 | `9e12b98` | `MCPMultipass` plugin moved into `examples/unreal-sample/Plugins/`; project retargeted to UE 5.9.0-preview-1; editor + game builds and headless smoke green. |
+| T5 | `7fbf36f`, `e9d0873` | In-game MCP news feed (`AMcpNewsFeedActor` + canvas HUD, `-mcpnewsurl=`, `posts_list`/`posts_get` smoke assertions) and project-owned `Main.umap` as default map. |
+
+- Packaging: `RunUAT.bat BuildCookRun` (Win64 Shipping, cook + build + stage + pak + archive) exit 0 in 13m57s; packaged `UnrealSample.exe` verified to execute the MCP client flow (POSTs to `/mcp`) against a local probe server. Archive zipped to `dist/MCP-Multipass-UnrealSample-Win64.zip` (378 MB, `.pdb` excluded); release notes drafted in `dist/RELEASE_NOTES.md`. Publishing the GitHub Release awaits explicit owner approval.
+- Docs updated to UE 5.9 and the in-project plugin layout (`dfc722f`).
+- Native review: whole-range start (`11410db..HEAD`) stopped at preflight with `lens_context_budget_exceeded` (no authority created); per-commit review candidates remain available for later.
+- Final verification: JS suite 51/51 (unit 32, integration 4, conformance 5, security 8, interop 2), C# SDK 8/8, WPF todo 5/5, web sample API 5/5 and smoke PASS.

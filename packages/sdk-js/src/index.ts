@@ -2,6 +2,9 @@ import {
   detectRegistrationMethod,
   discoverAuthorizationServerMetadata,
   discoverProtectedResourceMetadata,
+  DiscoveryError,
+  type AuthorizationServerMetadata,
+  type ProtectedResourceMetadata,
 } from "../../discovery/src/index.ts";
 import {
   buildAuthorizationUrl,
@@ -45,6 +48,18 @@ export interface ConnectOptions {
 export interface MultipassTools {
   list(connection: string): Promise<McpTool[]>;
   call(connection: string, toolName: string, args?: Record<string, unknown>): Promise<McpCallResult>;
+}
+
+/**
+ * Discovery failures that a conventional metadata-less authorization server can recover from:
+ * the metadata document is simply absent (HTTP 404/JSON parse failures are distinct codes and
+ * stay fatal), so clients may fall back to the conventional endpoint paths on the origin.
+ */
+function isMetadatalessAuthorizationServerFallback(error: DiscoveryError): boolean {
+  return (
+    error.code === "protected_resource_metadata_unavailable" ||
+    error.code === "authorization_server_metadata_unavailable"
+  );
 }
 
 interface ConnectionAuthContext {
@@ -185,19 +200,40 @@ export class Multipass {
     authorizeHook: (authorizationUrl: string) => Promise<void>,
     callbackUrlOverride?: string,
   ): Promise<ConnectionState> {
-    const resourceMetadata = await discoverProtectedResourceMetadata(profile.url, {
-      fetchImpl: this._fetchImpl,
-      wwwAuthenticate: authError.wwwAuthenticate,
-      allowLoopback: this._allowLoopback,
-    });
+    let resourceMetadata: ProtectedResourceMetadata;
+    try {
+      resourceMetadata = await discoverProtectedResourceMetadata(profile.url, {
+        fetchImpl: this._fetchImpl,
+        wwwAuthenticate: authError.wwwAuthenticate,
+        allowLoopback: this._allowLoopback,
+      });
+    } catch (error) {
+      if (!(error instanceof DiscoveryError) || !isMetadatalessAuthorizationServerFallback(error)) throw error;
+      // Some MCP authorization servers (for example Stack Overflow) run the full OAuth flow at
+      // the resource origin but publish no RFC 9728/RFC 8414 metadata. Fall back to the
+      // conventional endpoint paths on the resource origin so such servers stay connectable.
+      const issuer = new URL(profile.url).origin;
+      resourceMetadata = { resource: profile.url, authorization_servers: [issuer] };
+    }
     const issuer = resourceMetadata.authorization_servers[0];
     if (!issuer) {
       throw new Error("Protected-resource metadata does not advertise an authorization server");
     }
-    const serverMetadata = await discoverAuthorizationServerMetadata(issuer, {
-      fetchImpl: this._fetchImpl,
-      allowLoopback: this._allowLoopback,
-    });
+    let serverMetadata: AuthorizationServerMetadata;
+    try {
+      serverMetadata = await discoverAuthorizationServerMetadata(issuer, {
+        fetchImpl: this._fetchImpl,
+        allowLoopback: this._allowLoopback,
+      });
+    } catch (error) {
+      if (!(error instanceof DiscoveryError) || !isMetadatalessAuthorizationServerFallback(error)) throw error;
+      serverMetadata = {
+        issuer,
+        authorization_endpoint: `${issuer}/authorize`,
+        token_endpoint: `${issuer}/token`,
+        registration_endpoint: `${issuer}/register`,
+      };
+    }
 
     const callbackPort = this._resolveCallbackPort(callbackUrlOverride);
     const callbackServer = await startLoopbackCallbackServer({ host: "127.0.0.1", port: callbackPort, path: "/callback" });

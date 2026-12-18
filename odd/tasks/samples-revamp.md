@@ -29,7 +29,7 @@ T2 | S4 | worker | Blog skin for the TypeScript web sample: site UI, Integration
 T3 | S5 | worker | WPF todo desktop app (`examples/dotnet-wpf-todo`) with MCP task sync | commit: 0576dde
 T4 | S3, S6 | worker | Verify `MCPMultipass` plugin on UE 5.9.0-preview-1; restructure for packaging; headless smoke | commit: 9e12b98
 T5 | S2, S6 | worker | In-game MCP news feed HUD (posts_list/posts_get) + project Main map; package Windows zip of the game; prepare GitHub Release assets (publish only on explicit user go) | commit: 7fbf36f, e9d0873, e3a8859; zip + notes in `dist/` (gitignored)
-T6 | S2 | worker | Zero-config samples: web blog and WPF todo auto-start the bundled local MCP server when the default localhost URL is unreachable | commit: pending
+T6 | S2 | worker | Zero-config samples: web blog and WPF todo auto-start the bundled local MCP server when the default localhost URL is unreachable | commit: fbbed6f
 T7 | S2, S6 | worker | Standalone UE release zip: bundle self-contained local MCP server exe, game auto-spawns it for the default local URL, repackage zip | commit: pending
 
 ## Log

@@ -111,11 +111,13 @@ For the packaged build, those environment variables must be set on the machine b
 
 ### Playing it
 
-1. Posts mode: start the MCP server (local custom server shown; any server exposing `posts_list`/`posts_get` works):
+1. Posts mode: in the packaged build no server needs to be started. When the target is the default local URL (`http://127.0.0.1:8786/mcp`) and nothing is listening on port 8786, the game launches the bundled standalone server (`McpServer/mcp-server.exe`) automatically, waits for it to accept connections, connects, and terminates the spawned process on shutdown. In the editor/source checkout you can either build the standalone exe into `Binaries/Win64/McpServer/mcp-server.exe` (see below) or start the TypeScript server manually (any server exposing `posts_list`/`posts_get` works):
 
    ```bash
    PORT=8786 node examples/custom-mcp-server/src/server.ts
    ```
+
+   If a server is already listening on 8786, the game reuses it and does not spawn another. Auto-spawn is skipped when `-mcpnewsurl=` or a non-default `NewsUrl` targets another endpoint, and in `Repositories` mode (GitHub profile). If the bundled exe cannot be found or launched, the game logs a clear warning/status and falls back to the normal connect attempt without crashing.
 
    Repositories mode: set `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` (see above) and launch with `-mcpfeedmode=repos`; no local server is needed unless you override `-mcpnewsurl=`.
 
@@ -139,20 +141,36 @@ The HUD polls key state from the player controller, so it needs no input assets 
 
 Delegates: `OnConnectCompleted`, `OnFeedUpdated`, `OnPostOpened` (all `bSuccess` + message). Read accessors: `GetPost`, `GetPostCount`, `GetSelectedIndex`, `GetOpenedPost`, `GetStatusText`, `GetFeedMode`. Set `FeedMode` (`Posts` default, or `Repositories`), `NewsUrl`, `ConnectionId`, `bAutoConnectOnBeginPlay`, `bAutoFetchFeedOnConnect`, `bOpenBrowserOnAuthorize` as properties. Auto-connect is skipped when `-mcpsmoketest=` is present so the smoke test drives its own connections.
 
+## Standalone local MCP server exe
+
+The packaged Windows zip includes a self-contained `mcp-server.exe` under `McpServer/` next to `UnrealSample.exe`. It is built from `examples/custom-mcp-server/src/server.ts` by `scripts/standalone-mcp-server/` (esbuild bundle + Node single executable application via `postject`, with `sample-files/` embedded). It has the same 9 tools and behavior as the TypeScript server and needs no Node.js runtime.
+
+```bash
+cd scripts/standalone-mcp-server
+npm ci
+npm run build          # scripts/standalone-mcp-server/dist/mcp-server.exe
+npm run smoke          # verifies health, 9 tools, posts_list (3 posts), tasks_create/tasks_list, list_files
+node build.mjs --out "X:/MCP-Multipass/examples/unreal-sample/Binaries/Win64/McpServer/mcp-server.exe"
+```
+
+See `scripts/standalone-mcp-server/README.md` for details. For editor/`-game` runs the game resolves the exe relative to the running executable and project directory, including `Binaries/Win64/McpServer/mcp-server.exe`.
+
 ## Headless smoke test
 
 The sample module has an optional smoke test (`-mcpsmoketest=<target>`): after engine init it runs Connect -> ListTools -> CallTool("echo") on a background thread, logs `MCP SMOKE TEST PASS/FAIL`, and exits.
 
-No-auth server (local custom MCP server on 8786):
+No-auth server (local custom MCP server on 8786). With the standalone exe present (or the packaged build), leave port 8786 free: the smoke test exercises the auto-spawn path, logs `MCP SERVER AUTO-SPAWN: spawned bundled MCP server ...` (or `server already listening ...; reusing it` when a server is pre-started), waits for readiness, runs the feed assertions, and stops the spawned server:
 
 ```bash
-PORT=8786 node examples/custom-mcp-server/src/server.ts
 "X:/UnrealEngine-5.9.0-preview-1/Engine/Binaries/Win64/UnrealEditor.exe" "X:/MCP-Multipass/examples/unreal-sample/UnrealSample.uproject" -game -nullrhi -nosound -stdout -unattended -log -mcpsmoketest=http://127.0.0.1:8786/mcp
 ```
+
+To run against a manually started server instead, start `PORT=8786 node examples/custom-mcp-server/src/server.ts` first; the smoke test detects the existing listener and reuses it.
 
 Expected on UE 5.9 with the current custom server (9 tools):
 
 ```
+MCP SERVER AUTO-SPAWN: spawned bundled MCP server (pid <pid>): <path>/McpServer/mcp-server.exe
 MCP NEWS FEED: 3 posts; newest: "Connect anything, authorize anywhere" (2026-12-15)
 MCP NEWS FEED: opened "connect-anything": 324-char body
 MCP SMOKE TEST PASS: 9 tools; echo -> hello from unreal
@@ -172,20 +190,19 @@ PORT=8892 node tests/fixtures/oauth-test-server/src/server.ts
 
 `-mcpautoapprove` performs the authorization GET locally so the 302 redirect hits the loopback callback; with a client id the smoke test also verifies `Refresh()` and encrypted vault reuse from a fresh `FMcpMultipass` instance. The smoke test uses a scratch vault under `Saved/McpSmokeTest/` (gitignored) and deletes it before each run.
 
-## Packaging notes (T5)
+## Packaging notes (T5/T7)
 
-The plugin is now under `Plugins/MCPMultipass` and will be included in packaged builds. The in-game news feed (game mode + HUD + feed actor) ships with the game: the packaged exe shows the feed on the default map and honors `-mcpnewsurl=<url>` and `-mcpfeedmode=posts|repos`.
+The plugin is now under `Plugins/MCPMultipass` and is included in packaged builds. The in-game news feed (game mode + HUD + feed actor) ships with the game: the packaged exe shows the feed on the default map and honors `-mcpnewsurl=<url>` and `-mcpfeedmode=posts|repos`. The archive also contains `McpServer/mcp-server.exe`, which the game auto-spawns for the default local URL (see above).
 
 - Repositories mode in the packaged build uses the GitHub profile (`https://api.githubcopilot.com/mcp/`) with OAuth 2.1 + PKCE. The machine running the packaged exe must have `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` set in its environment before launch; never embed, commit, or ship those values in the package. Tokens are stored in the per-user encrypted vault (`~/.mcp-multipass/vault.json`), not in the package.
 
-Still needed before packaging:
+Packaging command used for the release archive:
 
-- Add a project-owned map under `Content/Maps/` (for example `Main.umap`) and point `GameDefaultMap` / `EditorStartupMap` in `Config/DefaultEngine.ini` at it. The current config points at `/Engine/Maps/Templates/Template_Default`, which is an engine template and not a game map (the feed works there too, but a project map makes the packaged game self-contained).
-- Consider adding the feed URL to a settings UI or config file if judges should point the packaged build at a non-default server without command-line arguments.
-- Choose a packaging command, for example:
-  `"X:\UnrealEngine-5.9.0-preview-1\Engine\Build\BatchFiles\RunUAT.bat" BuildCookRun -project="X:\MCP-Multipass\examples\unreal-sample\UnrealSample.uproject" -noP4 -platform=Win64 -clientconfig=Shipping -cook -stage -pak -archive -archivedirectory="X:\MCP-Multipass\examples\unreal-sample\Build\Windows"`
-- Expected output: a standalone Windows build under the archive directory (for example `Build/Windows/Windows/UnrealSample.exe`), which should run without the editor installed.
-- For S6's in-game MCP-backed features (news/events feed, cloud save), extend `AMcpSampleActor` or add a game mode/UI using the plugin's toolsets; the current sample only demonstrates Connect/ListTools/CallTool/Disconnect.
+```bat
+"X:\UnrealEngine-5.9.0-preview-1\Engine\Build\BatchFiles\RunUAT.bat" BuildCookRun -project="X:\MCP-Multipass\examples\unreal-sample\UnrealSample.uproject" -noP4 -platform=Win64 -clientconfig=Shipping -cook -build -stage -pak -archive -archivedirectory="X:\MCP-Multipass\dist\unreal" -utf8output -nocompileeditor
+```
+
+After packaging, copy the standalone server exe into the archive (`dist/unreal/Windows/McpServer/mcp-server.exe`) next to `UnrealSample.exe`, then rebuild `dist/MCP-Multipass-UnrealSample-Win64.zip` excluding `*.pdb`. Running the editor/UAT can inject an `AndroidFileServerRuntimeSettings` security token into `Config/DefaultEngine.ini`; revert that generated block before committing.
 
 ## Notes
 

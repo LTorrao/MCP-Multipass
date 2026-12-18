@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "McpMultipass.h"
+#include "McpBundledServer.h"
 #include "McpNewsFeedActor.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMcpNewsFeedCompleted, bool, bSuccess, FString, Message);
@@ -168,8 +169,10 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	void HandleEnginePreExit();
 	TSharedPtr<FMcpMultipass> GetOrCreateMultipass();
 	FString EffectiveTarget() const;
 	FString EffectiveConnectionId() const;
@@ -185,4 +188,6 @@ private:
 	FMcpNewsPost OpenedPost;
 	bool bConnected = false;
 	FString StatusText = TEXT("Not connected");
+	FMcpBundledServer BundledServer;
+	FDelegateHandle EnginePreExitHandle;
 };

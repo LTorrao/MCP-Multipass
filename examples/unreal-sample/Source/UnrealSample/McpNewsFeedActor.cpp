@@ -7,6 +7,7 @@
 #include "McpProfiles.h"
 #include "Async/Async.h"
 #include "Misc/CommandLine.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/Parse.h"
 
 namespace
@@ -206,8 +207,39 @@ void AMcpNewsFeedActor::BeginPlay()
 	const bool bSmokeTest = FParse::Value(FCommandLine::Get(), TEXT("mcpsmoketest="), SmokeTarget);
 	if (bAutoConnectOnBeginPlay && !bSmokeTest)
 	{
+		const FString Target = EffectiveTarget();
+		if (FMcpBundledServer::IsDefaultLocalTarget(Target))
+		{
+			FString ServerMessage;
+			if (BundledServer.EnsureRunning(Target, ServerMessage))
+			{
+				UE_LOG(LogTemp, Display, TEXT("MCP News Feed: %s"), *ServerMessage);
+			}
+			else
+			{
+				UE_LOG(LogTemp, Warning, TEXT("MCP News Feed: %s"), *ServerMessage);
+				StatusText = ServerMessage;
+			}
+		}
+		EnginePreExitHandle = FCoreDelegates::OnEnginePreExit.AddUObject(this, &AMcpNewsFeedActor::HandleEnginePreExit);
 		Connect();
 	}
+}
+
+void AMcpNewsFeedActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (EnginePreExitHandle.IsValid())
+	{
+		FCoreDelegates::OnEnginePreExit.Remove(EnginePreExitHandle);
+		EnginePreExitHandle.Reset();
+	}
+	BundledServer.Stop();
+	Super::EndPlay(EndPlayReason);
+}
+
+void AMcpNewsFeedActor::HandleEnginePreExit()
+{
+	BundledServer.Stop();
 }
 
 TSharedPtr<FMcpMultipass> AMcpNewsFeedActor::GetOrCreateMultipass()
@@ -402,12 +434,18 @@ void AMcpNewsFeedActor::Connect()
 	const FString InConnectionId = EffectiveConnectionId();
 	const bool bFetchFeed = bAutoFetchFeedOnConnect;
 	const EMcpFeedMode InMode = FeedMode;
+	const bool bWaitForSpawnedServer = BundledServer.WasSpawned();
 	TWeakObjectPtr<AMcpNewsFeedActor> WeakThis(this);
 
-	Async(EAsyncExecution::Thread, [WeakThis, MultipassPtr, InUrl, InConnectionId, bFetchFeed, InMode]()
+	Async(EAsyncExecution::Thread, [WeakThis, MultipassPtr, InUrl, InConnectionId, bFetchFeed, InMode, bWaitForSpawnedServer]()
 	{
 		bool bSuccess = false;
 		FString Message;
+
+		if (bWaitForSpawnedServer && !FMcpBundledServer::WaitForPort(TEXT("127.0.0.1"), 8786, 10.0))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("MCP News Feed: bundled MCP server did not become ready on 127.0.0.1:8786 within 10s"));
+		}
 
 		FMcpConnectionProfile Profile;
 		FMcpError Error;

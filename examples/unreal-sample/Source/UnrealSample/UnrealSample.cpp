@@ -9,6 +9,7 @@
 #include "McpHttp.h"
 #include "McpJson.h"
 #include "McpMultipass.h"
+#include "McpBundledServer.h"
 #include "McpNewsFeedActor.h"
 #include "McpProfiles.h"
 
@@ -71,6 +72,24 @@ private:
 		{
 			bool bPass = false;
 			TArray<FString> Failures;
+
+			FMcpBundledServer BundledServer;
+			if (FMcpBundledServer::IsDefaultLocalTarget(Target))
+			{
+				FString ServerMessage;
+				if (BundledServer.EnsureRunning(Target, ServerMessage))
+				{
+					UE_LOG(LogTemp, Display, TEXT("MCP SERVER AUTO-SPAWN: %s"), *ServerMessage);
+					if (BundledServer.WasSpawned() && !FMcpBundledServer::WaitForPort(TEXT("127.0.0.1"), 8786, 10.0))
+					{
+						Failures.Add(TEXT("bundled MCP server did not become ready on 127.0.0.1:8786"));
+					}
+				}
+				else
+				{
+					Failures.Add(FString::Printf(TEXT("MCP server auto-spawn failed: %s"), *ServerMessage));
+				}
+			}
 
 			FMcpMultipassOptions Options;
 			Options.AppName = TEXT("UnrealSample");
@@ -329,6 +348,8 @@ private:
 					}
 				}
 			}
+
+			BundledServer.Stop();
 
 			const bool bOk = Failures.Num() == 0;
 			FString EchoText;

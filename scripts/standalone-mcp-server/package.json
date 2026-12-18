@@ -1,0 +1,15 @@
+{
+  "name": "mcp-multipass-standalone-mcp-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Builds a self-contained Windows executable of the local custom MCP server (Node single executable application) for the packaged Unreal sample.",
+  "scripts": {
+    "build": "node build.mjs",
+    "smoke": "node smoke.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "postject": "^1.0.0-alpha.6"
+  }
+}

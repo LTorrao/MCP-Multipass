@@ -17,7 +17,8 @@ public class UnrealSample : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
-			"Json"
+			"Json",
+			"Sockets"
 		});
 	}
 }

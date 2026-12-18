@@ -9,6 +9,7 @@
 #include "McpHttp.h"
 #include "McpJson.h"
 #include "McpMultipass.h"
+#include "McpNewsFeedActor.h"
 #include "McpProfiles.h"
 
 namespace
@@ -162,6 +163,77 @@ private:
 							if (!Text.Contains(TEXT("hello from unreal")))
 							{
 								Failures.Add(FString::Printf(TEXT("echo tool did not return the message: %s"), *Text));
+							}
+						}
+					}
+
+					// News-feed assertion: posts_list -> posts_get through the same connection,
+					// parsed with the helpers the in-game news feed uses.
+					const bool bHasPostsTool = Tools.ContainsByPredicate([](const FMcpTool& Tool) { return Tool.Name == TEXT("posts_list"); });
+					if (!bHasPostsTool)
+					{
+						UE_LOG(LogTemp, Display, TEXT("MCP NEWS FEED: skipped (server has no posts_list tool)"));
+					}
+					else
+					{
+						TSharedPtr<FJsonObject> FeedArguments = McpJson::MakeObject();
+						FMcpCallResult FeedResult;
+						FMcpError FeedError;
+						TArray<FMcpNewsPost> FeedPosts;
+						if (!Multipass.CallTool(ConnectionId, TEXT("posts_list"), FeedArguments, FeedResult, FeedError))
+						{
+							Failures.Add(FString::Printf(TEXT("posts_list failed: %s"), *FeedError.ToString()));
+						}
+						else if (FeedResult.bIsError)
+						{
+							Failures.Add(TEXT("posts_list reported an error"));
+						}
+						else
+						{
+							TArray<FString> FeedParts;
+							for (const FMcpCallResult::FContentBlock& Block : FeedResult.Content)
+							{
+								FeedParts.Add(Block.Text);
+							}
+							const FString FeedText = FString::Join(FeedParts, TEXT("\n"));
+							if (!AMcpNewsFeedActor::ParsePostSummaries(FeedText, FeedPosts) || FeedPosts.Num() == 0)
+							{
+								Failures.Add(TEXT("posts_list did not return a non-empty post array"));
+							}
+							else
+							{
+								UE_LOG(LogTemp, Display, TEXT("MCP NEWS FEED: %d posts; newest: \"%s\" (%s)"), FeedPosts.Num(), *FeedPosts[0].Title, *FeedPosts[0].Date);
+
+								TSharedPtr<FJsonObject> PostArguments = McpJson::MakeObject();
+								PostArguments->SetStringField(TEXT("id"), FeedPosts[0].Id);
+								FMcpCallResult PostResult;
+								FMcpError PostError;
+								FMcpNewsPost Post;
+								if (!Multipass.CallTool(ConnectionId, TEXT("posts_get"), PostArguments, PostResult, PostError))
+								{
+									Failures.Add(FString::Printf(TEXT("posts_get failed: %s"), *PostError.ToString()));
+								}
+								else if (PostResult.bIsError)
+								{
+									Failures.Add(TEXT("posts_get reported an error"));
+								}
+								else
+								{
+									TArray<FString> PostParts;
+									for (const FMcpCallResult::FContentBlock& Block : PostResult.Content)
+									{
+										PostParts.Add(Block.Text);
+									}
+									const FString PostText = FString::Join(PostParts, TEXT("\n"));
+									if (!AMcpNewsFeedActor::ParsePost(PostText, Post) || Post.Body.IsEmpty())
+									{
+										Failures.Add(TEXT("posts_get did not return a post with a body"));
+									}
+									else
+									{
+										UE_LOG(LogTemp, Display, TEXT("MCP NEWS FEED: opened \"%s\": %d-char body"), *Post.Id, Post.Body.Len());
+									}
+								}
 							}
 						}
 					}

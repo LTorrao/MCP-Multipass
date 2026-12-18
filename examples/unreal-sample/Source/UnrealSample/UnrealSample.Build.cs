@@ -11,6 +11,7 @@ public class UnrealSample : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
+			"InputCore",
 			"MCPMultipass"
 		});
 

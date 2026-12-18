@@ -70,7 +70,7 @@ See `examples/dotnet-sample/README.md` for GitHub/Notion/generic-URL options.
 
 Expected: `MCP SMOKE TEST PASS: 9 tools; echo -> hello from unreal`. See `examples/unreal-sample/README.md` and `examples/unreal-sample/Plugins/MCPMultipass/README.md`.
 
-Prebuilt Windows game (no Unreal Engine or Node.js needed): download `MCP-Multipass-UnrealSample-Win64.zip` from the [v0.1.0 release](https://github.com/LTorrao/MCP-Multipass/releases/tag/v0.1.0), extract it, and run `UnrealSample.exe`. The game opens the GitHub repositories feed by default (device flow at `github.com/login/device` with the embedded public client ID) over a small playable showcase scene; `-mcpfeedmode=posts` uses the bundled local MCP server instead.
+Prebuilt Windows game (no Unreal Engine or Node.js needed): download `MCP-Multipass-UnrealSample-Win64.zip` from the [v0.1.0 release](https://github.com/LTorrao/MCP-Multipass/releases/tag/v0.1.1), extract it, and run `UnrealSample.exe`. The game opens the GitHub repositories feed by default (device flow at `github.com/login/device` with the embedded public client ID) over a small playable showcase scene; `-mcpfeedmode=posts` uses the bundled local MCP server instead.
 
 ### Tests and smoke checks
 

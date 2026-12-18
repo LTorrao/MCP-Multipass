@@ -8,6 +8,17 @@ import { Multipass } from "../../../packages/sdk-js/src/index.ts";
 import type { ConnectOptions, MultipassOptions } from "../../../packages/sdk-js/src/index.ts";
 import { TokenVault } from "../../../packages/token-vault/src/index.ts";
 import type { StoredTokenSet } from "../../../packages/token-vault/src/index.ts";
+import {
+  FeedbackNotConnectedError,
+  loadBlogPost,
+  loadBlogPosts,
+  renderErrorPage,
+  renderFeedbackPage,
+  renderHomePage,
+  renderNotFoundPage,
+  renderPostPage,
+  submitFeedback,
+} from "./blog.ts";
 
 export interface WebSampleOptions {
   env?: Record<string, string | undefined>;
@@ -48,7 +59,7 @@ class HttpError extends Error {
 
 const MAX_BODY_BYTES = 128 * 1024;
 const STATIC_FILES: Record<string, { file: string; contentType: string }> = {
-  "/": { file: "index.html", contentType: "text/html; charset=utf-8" },
+  "/integrations": { file: "index.html", contentType: "text/html; charset=utf-8" },
   "/index.html": { file: "index.html", contentType: "text/html; charset=utf-8" },
   "/app.js": { file: "app.js", contentType: "text/javascript; charset=utf-8" },
   "/styles.css": { file: "styles.css", contentType: "text/css; charset=utf-8" },
@@ -64,7 +75,16 @@ function jsonResponse(res: ServerResponse, status: number, payload: unknown): vo
   res.end(body);
 }
 
-async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+function htmlResponse(res: ServerResponse, status: number, html: string): void {
+  res.writeHead(status, {
+    "content-type": "text/html; charset=utf-8",
+    "content-length": Buffer.byteLength(html),
+    "cache-control": "no-store",
+  });
+  res.end(html);
+}
+
+async function readRawBody(req: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
   let total = 0;
   for await (const chunk of req) {
@@ -75,7 +95,11 @@ async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknow
     }
     chunks.push(buffer);
   }
-  const raw = Buffer.concat(chunks).toString("utf8").trim();
+  return Buffer.concat(chunks).toString("utf8").trim();
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const raw = await readRawBody(req);
   if (raw.length === 0) return {};
   let parsed: unknown;
   try {
@@ -87,6 +111,18 @@ async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknow
     throw new HttpError(400, "Request body must be a JSON object");
   }
   return parsed as Record<string, unknown>;
+}
+
+async function readFormOrJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const contentType = String(req.headers["content-type"] ?? "").toLowerCase();
+  if (contentType.includes("application/x-www-form-urlencoded")) {
+    const raw = await readRawBody(req);
+    const params = new URLSearchParams(raw);
+    const result: Record<string, unknown> = {};
+    for (const [key, value] of params) result[key] = value;
+    return result;
+  }
+  return await readJsonBody(req);
 }
 
 function requireString(value: unknown, field: string): string {
@@ -166,6 +202,89 @@ export class WebSampleApp {
           service: "mcp-multipass-web-sample",
           aiInvolved: false,
         });
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/") {
+        const listing = await loadBlogPosts(this);
+        htmlResponse(res, 200, renderHomePage(listing));
+        return;
+      }
+
+      if (method === "GET" && url.pathname.startsWith("/posts/")) {
+        const id = decodeURIComponent(url.pathname.slice("/posts/".length));
+        const post = await loadBlogPost(this, id);
+        if (!post) {
+          htmlResponse(res, 404, renderNotFoundPage(`No post with id: ${id}`));
+          return;
+        }
+        htmlResponse(res, 200, renderPostPage(post));
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/feedback") {
+        htmlResponse(
+          res,
+          200,
+          renderFeedbackPage({ githubConnected: this._findGithubConnection() !== null }),
+        );
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/feedback") {
+        const body = await readFormOrJsonBody(req);
+        const values = {
+          title: typeof body.title === "string" ? body.title : "",
+          body: typeof body.body === "string" ? body.body : "",
+        };
+        const connected = this._findGithubConnection() !== null;
+        try {
+          const title = requireString(body.title, "title");
+          const message = requireString(body.body, "body");
+          const issue = await submitFeedback(this, { title, body: message });
+          htmlResponse(res, 200, renderFeedbackPage({ githubConnected: true, issue, values: {} }));
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          const status = error instanceof HttpError ? error.status : error instanceof FeedbackNotConnectedError ? 400 : 400;
+          htmlResponse(
+            res,
+            status,
+            renderFeedbackPage({ githubConnected: connected, error: message, values }),
+          );
+        }
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/feedback") {
+        const body = await readFormOrJsonBody(req);
+        const title = requireString(body.title, "title");
+        const message = requireString(body.body, "body");
+        try {
+          const issue = await submitFeedback(this, { title, body: message });
+          jsonResponse(res, 200, { status: "created", issue });
+        } catch (error) {
+          if (error instanceof FeedbackNotConnectedError) {
+            jsonResponse(res, 400, { error: error.message, connect: "/integrations" });
+            return;
+          }
+          throw error;
+        }
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/posts") {
+        jsonResponse(res, 200, await loadBlogPosts(this));
+        return;
+      }
+
+      if (method === "GET" && url.pathname.startsWith("/api/posts/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/posts/".length));
+        const post = await loadBlogPost(this, id);
+        if (!post) {
+          jsonResponse(res, 404, { error: `Post not found: ${id}` });
+          return;
+        }
+        jsonResponse(res, 200, post);
         return;
       }
 
@@ -289,6 +408,13 @@ export class WebSampleApp {
         : 500;
       jsonResponse(res, status, { error: message });
     }
+  }
+
+  _findGithubConnection(): string | null {
+    for (const [id, metadata] of this.metadata) {
+      if (id === "github" || metadata.label === "github") return id;
+    }
+    return null;
   }
 
   _profilesPayload(): Record<string, unknown> {

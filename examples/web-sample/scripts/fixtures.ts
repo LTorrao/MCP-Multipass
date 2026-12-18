@@ -101,6 +101,114 @@ export interface AuthMcpServer {
   stop: () => Promise<void>;
 }
 
+export interface StandInTool {
+  name: string;
+  description: string;
+  inputSchema?: Record<string, unknown>;
+  handler: (args: Record<string, unknown>) => unknown;
+}
+
+export interface ToolMcpServer {
+  baseUrl: string;
+  calls: Array<{ name: string; arguments: Record<string, unknown> }>;
+  stop: () => Promise<void>;
+}
+
+/** Minimal no-auth MCP server with caller-supplied tools, used for Notion/GitHub stand-ins. */
+export async function startToolMcpServer(tools: StandInTool[]): Promise<ToolMcpServer> {
+  const calls: Array<{ name: string; arguments: Record<string, unknown> }> = [];
+  let baseUrl = "";
+  const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+    const url = new URL(req.url ?? "/", baseUrl || "http://127.0.0.1");
+    if (req.method === "GET" && url.pathname === "/health") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ status: "ok" }));
+      return;
+    }
+    if (url.pathname !== "/mcp") {
+      res.writeHead(404, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "not_found" }));
+      return;
+    }
+    if (req.method === "DELETE") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    if (req.method !== "POST") {
+      res.writeHead(405, { "content-type": "application/json", allow: "POST, DELETE" });
+      res.end(JSON.stringify({ error: "method_not_allowed" }));
+      return;
+    }
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(Buffer.from(chunk));
+    const message = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+    if (!Object.prototype.hasOwnProperty.call(message, "id")) {
+      res.writeHead(202);
+      res.end();
+      return;
+    }
+    const id = message.id;
+    const method = message.method;
+    let payload: Record<string, unknown>;
+    if (method === "initialize") {
+      payload = {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          protocolVersion: "2025-03-26",
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: "standin-mcp-test", version: "1.0.0" },
+        },
+      };
+    } else if (method === "tools/list") {
+      payload = {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          tools: tools.map((tool) => ({
+            name: tool.name,
+            description: tool.description,
+            inputSchema: tool.inputSchema ?? { type: "object", properties: {} },
+          })),
+        },
+      };
+    } else if (method === "tools/call") {
+      const params = (message.params ?? {}) as Record<string, unknown>;
+      const name = String(params.name ?? "");
+      const args = (params.arguments ?? {}) as Record<string, unknown>;
+      const tool = tools.find((candidate) => candidate.name === name);
+      if (!tool) {
+        payload = { jsonrpc: "2.0", id, error: { code: -32602, message: `Unknown tool: ${name}` } };
+      } else {
+        calls.push({ name, arguments: args });
+        const output = tool.handler(args);
+        const text = typeof output === "string" ? output : JSON.stringify(output);
+        payload = { jsonrpc: "2.0", id, result: { content: [{ type: "text", text }] } };
+      }
+    } else {
+      payload = { jsonrpc: "2.0", id, error: { code: -32601, message: `Method not found: ${String(method)}` } };
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify(payload));
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => resolve());
+  });
+  const address = server.address();
+  if (typeof address !== "object" || address === null) throw new Error("No address");
+  baseUrl = `http://127.0.0.1:${address.port}`;
+  return {
+    baseUrl,
+    calls,
+    stop: async () => {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
 export async function startAuthGatedMcpServer(fixtureBaseUrl: string): Promise<AuthMcpServer> {
   const seenTokens: string[] = [];
   let baseUrl = "";

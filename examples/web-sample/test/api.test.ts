@@ -9,6 +9,7 @@ import {
   oauthFixturePath,
   startAuthGatedMcpServer,
   startSpawnedServer,
+  startToolMcpServer,
   webSampleServerPath,
 } from "../scripts/fixtures.ts";
 
@@ -17,11 +18,21 @@ interface WebSample {
   stop: () => Promise<void>;
 }
 
-async function startWebSample(vaultDir: string): Promise<WebSample> {
+async function startWebSample(vaultDir: string, env: Record<string, string> = {}): Promise<WebSample> {
   return await startSpawnedServer(webSampleServerPath, {
     WEB_SAMPLE_DISABLE_DOTENV: "1",
     WEB_SAMPLE_VAULT_DIR: vaultDir,
+    ...env,
   });
+}
+
+async function postForm(url: string, fields: Record<string, string>): Promise<{ status: number; text: string }> {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(fields).toString(),
+  });
+  return { status: response.status, text: await response.text() };
 }
 
 async function postJson(url: string, body: unknown): Promise<{ status: number; body: any; text: string }> {
@@ -69,7 +80,7 @@ test("web sample connects to a generic no-auth MCP server by URL, lists tools, a
   const custom = await startSpawnedServer(customServerPath);
   let web: WebSample | null = null;
   try {
-    web = await startWebSample(join(dir, "vault"));
+    web = await startWebSample(join(dir, "vault"), { LOCAL_MCP_URL: `${custom.baseUrl}/mcp` });
 
     const healthResponse = await fetch(`${web.baseUrl}/health`);
     assert.equal(healthResponse.status, 200);
@@ -262,6 +273,206 @@ test("web sample runs OAuth discovery/PKCE, stores encrypted isolated tokens, re
     await authA.stop();
     await authB.stop();
     await fixture.stop();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("blog renders posts over MCP from the local custom server, renders post pages, and keeps the Integrations page", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-blog-"));
+  const custom = await startSpawnedServer(customServerPath);
+  let web: WebSample | null = null;
+  try {
+    const localUrl = `${custom.baseUrl}/mcp`;
+    web = await startWebSample(join(dir, "vault"), { LOCAL_MCP_URL: localUrl });
+
+    const homeResponse = await fetch(`${web.baseUrl}/`);
+    assert.equal(homeResponse.status, 200);
+    assert.match(homeResponse.headers.get("content-type") ?? "", /text\/html/);
+    const home = await homeResponse.text();
+    assert.match(home, /MCP Multipass/);
+    assert.match(home, /No AI/i);
+    assert.match(home, /Connect anything, authorize anywhere/);
+    assert.match(home, /A blog without a backend/);
+    assert.match(home, /MCP is more than AI plumbing/);
+    assert.match(home, /href="\/posts\/connect-anything"/);
+    assert.ok(
+      home.indexOf("Connect anything, authorize anywhere") < home.indexOf("MCP is more than AI plumbing"),
+      "posts should render newest first",
+    );
+    assert.match(home, /2026-12-15/);
+    assert.match(home, /local custom server/i);
+
+    const postResponse = await fetch(`${web.baseUrl}/posts/connect-anything`);
+    assert.equal(postResponse.status, 200);
+    const post = await postResponse.text();
+    assert.match(post, /Connect anything, authorize anywhere/);
+    assert.match(post, /Service integration is usually rebuilt in every app/);
+    assert.match(post, /<p>/);
+
+    const missingResponse = await fetch(`${web.baseUrl}/posts/does-not-exist`);
+    assert.equal(missingResponse.status, 404);
+    assert.match(await missingResponse.text(), /Post not found/);
+
+    const integrationsResponse = await fetch(`${web.baseUrl}/integrations`);
+    assert.equal(integrationsResponse.status, 200);
+    const integrations = await integrationsResponse.text();
+    assert.match(integrations, /Connect MCP servers/);
+    assert.match(integrations, /Connect by URL/);
+    assert.match(integrations, /Call tool/);
+    assert.match(integrations, /No AI/i);
+  } finally {
+    if (web) await web.stop();
+    await custom.stop();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("blog syncs Notion pages through a discovered query tool, renders safe markdown, and falls back to local posts", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-notion-"));
+  const custom = await startSpawnedServer(customServerPath);
+  const notion = await startToolMcpServer([
+    {
+      name: "query_database",
+      description: "Query a Notion database and return its pages.",
+      inputSchema: { type: "object", properties: {} },
+      handler: () => [
+        {
+          id: "notion-post-1",
+          properties: {
+            Title: { title: [{ plain_text: "Notion post title" }] },
+            Date: { date: { start: "2027-01-05" } },
+            Summary: { rich_text: [{ plain_text: "A summary from Notion." }] },
+            Body: {
+              rich_text: [
+                {
+                  plain_text:
+                    "# Notion heading\n\nSome **bold** and *italic* text with a [safe link](https://example.com) and <script>alert(1)</script>.",
+                },
+              ],
+            },
+          },
+        },
+      ],
+    },
+  ]);
+  let web: WebSample | null = null;
+  try {
+    const localUrl = `${custom.baseUrl}/mcp`;
+    web = await startWebSample(join(dir, "vault"), { LOCAL_MCP_URL: localUrl });
+
+    // No Notion connection yet: local custom server is the default source.
+    const localHome = await (await fetch(`${web.baseUrl}/`)).text();
+    assert.match(localHome, /Connect anything, authorize anywhere/);
+    assert.doesNotMatch(localHome, /Notion post title/);
+
+    const connect = await postJson(`${web.baseUrl}/api/connections`, {
+      connectionId: "notion",
+      url: `${notion.baseUrl}/mcp`,
+    });
+    assert.equal(connect.status, 200);
+    assert.equal(connect.body.status, "connected");
+
+    const notionHome = await (await fetch(`${web.baseUrl}/`)).text();
+    assert.match(notionHome, /Notion post title/);
+    assert.match(notionHome, /A summary from Notion/);
+    assert.match(notionHome, /Notion/i);
+    assert.equal(notion.calls.some((call) => call.name === "query_database"), true);
+
+    const post = await (await fetch(`${web.baseUrl}/posts/notion-post-1`)).text();
+    assert.match(post, /<h1>Notion heading<\/h1>/);
+    assert.match(post, /<strong>bold<\/strong>/);
+    assert.match(post, /<em>italic<\/em>/);
+    assert.match(post, /<a href="https:\/\/example\.com"/);
+    assert.doesNotMatch(post, /<script>alert\(1\)<\/script>/);
+    assert.match(post, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  } finally {
+    if (web) await web.stop();
+    await notion.stop();
+    await custom.stop();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("feedback explains how to connect GitHub when absent and files an issue through the connected GitHub tool", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-feedback-"));
+  const github = await startToolMcpServer([
+    {
+      name: "create_issue",
+      description: "Create a GitHub issue with a title and body.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          body: { type: "string" },
+        },
+        required: ["title", "body"],
+      },
+      handler: (args) => ({
+        number: 42,
+        html_url: "https://github.com/example/blog/issues/42",
+        title: args.title,
+      }),
+    },
+  ]);
+  let web: WebSample | null = null;
+  try {
+    web = await startWebSample(join(dir, "vault"));
+
+    const page = await (await fetch(`${web.baseUrl}/feedback`)).text();
+    assert.match(page, /<form/);
+    assert.match(page, /name="title"/);
+    assert.match(page, /name="body"/);
+    assert.match(page, /Integrations/);
+
+    const notConnected = await postForm(`${web.baseUrl}/feedback`, {
+      title: "Reader feedback",
+      body: "Please add an RSS feed.",
+    });
+    assert.equal(notConnected.status, 400);
+    assert.match(notConnected.text, /GitHub/);
+    assert.match(notConnected.text, /Integrations/);
+
+    const apiNotConnected = await postJson(`${web.baseUrl}/api/feedback`, {
+      title: "Reader feedback",
+      body: "Please add an RSS feed.",
+    });
+    assert.equal(apiNotConnected.status, 400);
+    assert.match(String(apiNotConnected.body.error), /GitHub/i);
+    assert.equal(github.calls.length, 0);
+
+    const connect = await postJson(`${web.baseUrl}/api/connections`, {
+      connectionId: "github",
+      url: `${github.baseUrl}/mcp`,
+    });
+    assert.equal(connect.status, 200);
+    assert.equal(connect.body.status, "connected");
+
+    const missing = await postForm(`${web.baseUrl}/feedback`, { title: "", body: "No title" });
+    assert.equal(missing.status, 400);
+    assert.equal(github.calls.length, 0);
+
+    const filed = await postForm(`${web.baseUrl}/feedback`, {
+      title: "Reader feedback",
+      body: "Please add an RSS feed.",
+    });
+    assert.equal(filed.status, 200);
+    assert.match(filed.text, /issues\/42/);
+    assert.equal(github.calls.length, 1);
+    assert.equal(github.calls[0]!.name, "create_issue");
+    assert.equal(github.calls[0]!.arguments.title, "Reader feedback");
+    assert.equal(github.calls[0]!.arguments.body, "Please add an RSS feed.");
+
+    const apiFiled = await postJson(`${web.baseUrl}/api/feedback`, {
+      title: "API feedback",
+      body: "Second issue.",
+    });
+    assert.equal(apiFiled.status, 200);
+    assert.equal(apiFiled.body.status, "created");
+    assert.equal(apiFiled.body.issue.number, 42);
+    assert.equal(github.calls.length, 2);
+  } finally {
+    if (web) await web.stop();
+    await github.stop();
     await rm(dir, { recursive: true, force: true });
   }
 });

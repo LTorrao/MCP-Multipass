@@ -1,0 +1,441 @@
+import type { McpCallResult, McpTool } from "../../../packages/mcp-client/src/index.ts";
+import type { Multipass } from "../../../packages/sdk-js/src/index.ts";
+import { escapeHtml, renderMarkdown } from "./markdown.ts";
+
+export interface PostSummary {
+  id: string;
+  title: string;
+  date: string;
+  summary: string;
+}
+
+export interface Post extends PostSummary {
+  body: string;
+}
+
+export interface BlogHost {
+  env: Record<string, string | undefined>;
+  metadata: Map<string, { id: string; label: string; connectedAt: number }>;
+  multipass: Multipass;
+  _connect(body: Record<string, unknown>): Promise<Record<string, unknown>>;
+}
+
+export interface BlogListing {
+  source: "local" | "notion";
+  posts: PostSummary[];
+  notice?: string;
+}
+
+export class FeedbackNotConnectedError extends Error {
+  constructor() {
+    super("GitHub is not connected. Open Integrations and connect the GitHub preset to file feedback.");
+    this.name = "FeedbackNotConnectedError";
+  }
+}
+
+function localUrl(host: BlogHost): string {
+  return host.env.LOCAL_MCP_URL ?? "http://127.0.0.1:8786/mcp";
+}
+
+function resultText(result: McpCallResult): string {
+  const text = (result.content ?? [])
+    .map((item) => (typeof item.text === "string" ? item.text : ""))
+    .join("\n")
+    .trim();
+  if (result.isError) {
+    throw new Error(text || "MCP tool call failed");
+  }
+  return text;
+}
+
+function parseJson(text: string, label: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${label} did not return valid JSON`);
+  }
+}
+
+function valueText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (typeof item === "object" && item !== null) {
+          const record = item as Record<string, unknown>;
+          if (typeof record.plain_text === "string") return record.plain_text;
+          const text = record.text as Record<string, unknown> | undefined;
+          if (text && typeof text.content === "string") return text.content;
+        }
+        return "";
+      })
+      .join("");
+  }
+  if (typeof value === "object" && value !== null) {
+    const record = value as Record<string, unknown>;
+    if (typeof record.plain_text === "string") return record.plain_text;
+    if (record.title !== undefined) return valueText(record.title);
+    if (record.rich_text !== undefined) return valueText(record.rich_text);
+    if (record.content !== undefined) return valueText(record.content);
+  }
+  return "";
+}
+
+function valueDate(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "object" && value !== null) {
+    const record = value as Record<string, unknown>;
+    if (typeof record.start === "string") return record.start;
+    if (record.date !== undefined) return valueDate(record.date);
+  }
+  return "";
+}
+
+function slugify(value: string, fallback: string): string {
+  const slug = value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug.length > 0 ? slug : fallback;
+}
+
+function normalizePost(raw: unknown, index: number): Post {
+  const record = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+  const properties =
+    typeof record.properties === "object" && record.properties !== null
+      ? (record.properties as Record<string, unknown>)
+      : {};
+  const property = (...names: string[]): unknown => {
+    for (const name of names) {
+      if (properties[name] !== undefined) return properties[name];
+    }
+    return undefined;
+  };
+  const title =
+    valueText(record.title) ||
+    valueText(property("Title", "Name", "title", "name")) ||
+    `Untitled post ${index + 1}`;
+  const date =
+    valueDate(record.date) ||
+    valueDate(property("Date", "date", "Published", "published")) ||
+    valueDate(record.created_time) ||
+    valueDate(record.last_edited_time) ||
+    "";
+  const summary =
+    valueText(record.summary) || valueText(property("Summary", "summary", "Description", "description")) || "";
+  const body =
+    valueText(record.body) ||
+    valueText(record.markdown) ||
+    valueText(record.content) ||
+    valueText(property("Body", "body", "Content", "content")) ||
+    summary;
+  const id = valueText(record.id) || valueText(record.pageId) || slugify(title, `post-${index + 1}`);
+  return { id, title, date, summary, body };
+}
+
+function parsePostList(parsed: unknown, label: string): Post[] {
+  const container =
+    Array.isArray(parsed)
+      ? parsed
+      : typeof parsed === "object" && parsed !== null
+        ? (() => {
+            const record = parsed as Record<string, unknown>;
+            for (const key of ["results", "pages", "posts", "items", "data"]) {
+              if (Array.isArray(record[key])) return record[key] as unknown[];
+            }
+            return null;
+          })()
+        : null;
+  if (!container) throw new Error(`${label} did not return a list of posts`);
+  return container.map((item, index) => normalizePost(item, index));
+}
+
+async function ensureLocalConnection(host: BlogHost): Promise<string> {
+  const url = localUrl(host);
+  if (host.metadata.has(url)) return url;
+  const outcome = await host._connect({ url, connectionId: url });
+  if (outcome.status !== "connected") {
+    throw new Error("Local custom MCP server requires authorization; connect it under Integrations.");
+  }
+  return url;
+}
+
+function findConnection(host: BlogHost, kind: "notion" | "github"): string | null {
+  for (const [id, metadata] of host.metadata) {
+    if (id === kind || metadata.label === kind) return id;
+  }
+  return null;
+}
+
+function findTool(tools: McpTool[], predicate: (tool: McpTool) => boolean): McpTool | undefined {
+  return tools.find(predicate);
+}
+
+function parseArgumentsEnv(raw: string | undefined): Record<string, unknown> {
+  if (!raw || raw.trim().length === 0) return {};
+  const parsed = JSON.parse(raw);
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error("Configured tool arguments must be a JSON object");
+  }
+  return parsed as Record<string, unknown>;
+}
+
+async function loadNotionPosts(host: BlogHost, connectionId: string): Promise<Post[]> {
+  const tools = await host.multipass.tools.list(connectionId);
+  const configured = host.env.NOTION_POSTS_TOOL?.trim();
+  const tool = configured
+    ? findTool(tools, (candidate) => candidate.name === configured)
+    : findTool(tools, (candidate) => {
+        const text = `${candidate.name} ${candidate.description ?? ""}`;
+        return /database/i.test(text) && /(query|search|retrieve)/i.test(text);
+      });
+  if (!tool) {
+    throw new Error(
+      configured
+        ? `Notion tool not found: ${configured}`
+        : "No Notion database query tool found; set NOTION_POSTS_TOOL.",
+    );
+  }
+  const args = parseArgumentsEnv(host.env.NOTION_POSTS_ARGUMENTS);
+  const result = await host.multipass.tools.call(connectionId, tool.name, args);
+  return parsePostList(parseJson(resultText(result), `Notion tool ${tool.name}`), `Notion tool ${tool.name}`);
+}
+
+async function loadLocalPosts(host: BlogHost): Promise<Post[]> {
+  const connectionId = await ensureLocalConnection(host);
+  const result = await host.multipass.tools.call(connectionId, "posts_list", {});
+  return parsePostList(parseJson(resultText(result), "posts_list"), "posts_list");
+}
+
+export async function loadBlogPosts(host: BlogHost): Promise<BlogListing> {
+  const notionConnection = findConnection(host, "notion");
+  if (notionConnection) {
+    try {
+      const posts = await loadNotionPosts(host, notionConnection);
+      return { source: "notion", posts };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const local = await loadLocalPostsSafe(host);
+      return { ...local, notice: `Notion sync unavailable (${message}); showing local posts.` };
+    }
+  }
+  return await loadLocalPostsSafe(host);
+}
+
+async function loadLocalPostsSafe(host: BlogHost): Promise<BlogListing> {
+  try {
+    const posts = await loadLocalPosts(host);
+    return { source: "local", posts };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      source: "local",
+      posts: [],
+      notice: `Could not load posts from the local custom MCP server (${message}). Start it on ${localUrl(host)} or connect it under Integrations.`,
+    };
+  }
+}
+
+export async function loadBlogPost(host: BlogHost, id: string): Promise<Post | null> {
+  const listing = await loadBlogPosts(host);
+  if (listing.source === "notion") {
+    if (!listing.posts.some((post) => post.id === id)) return null;
+    const notionConnection = findConnection(host, "notion");
+    if (!notionConnection) return null;
+    const posts = await loadNotionPosts(host, notionConnection);
+    return posts.find((post) => post.id === id) ?? null;
+  }
+  if (!listing.posts.some((post) => post.id === id)) return null;
+  const connectionId = await ensureLocalConnection(host);
+  try {
+    const result = await host.multipass.tools.call(connectionId, "posts_get", { id });
+    return normalizePost(parseJson(resultText(result), "posts_get"), 0);
+  } catch {
+    return null;
+  }
+}
+
+export async function submitFeedback(
+  host: BlogHost,
+  input: { title: string; body: string },
+): Promise<Record<string, unknown>> {
+  const connectionId = findConnection(host, "github");
+  if (!connectionId) throw new FeedbackNotConnectedError();
+  const tools = await host.multipass.tools.list(connectionId);
+  const configured = host.env.GITHUB_ISSUE_TOOL?.trim();
+  const tool = configured
+    ? findTool(tools, (candidate) => candidate.name === configured)
+    : findTool(tools, (candidate) => {
+        const text = `${candidate.name} ${candidate.description ?? ""}`;
+        return /issue/i.test(text) && /(create|open|add|write|file)/i.test(text);
+      });
+  if (!tool) {
+    throw new Error(
+      configured
+        ? `GitHub issue tool not found: ${configured}`
+        : "No GitHub issue creation tool found; set GITHUB_ISSUE_TOOL to a tool from the GitHub tools list.",
+    );
+  }
+  const properties = (tool.inputSchema?.properties ?? {}) as Record<string, unknown>;
+  const args: Record<string, unknown> = {};
+  if ("title" in properties || Object.keys(properties).length === 0) args.title = input.title;
+  if ("body" in properties || Object.keys(properties).length === 0) args.body = input.body;
+  if ("method" in properties) args.method = "create";
+  const repo = host.env.GITHUB_REPO?.trim();
+  if (repo) {
+    const [owner, name] = repo.includes("/") ? repo.split("/", 2) : ["", repo];
+    if ("owner" in properties && owner) args.owner = owner;
+    if ("repo" in properties) args.repo = owner ? (name ?? repo) : repo;
+    if ("repository" in properties) args.repository = repo;
+  }
+  Object.assign(args, parseArgumentsEnv(host.env.GITHUB_ISSUE_ARGUMENTS));
+  const result = await host.multipass.tools.call(connectionId, tool.name, args);
+  const text = resultText(result);
+  try {
+    const parsed = JSON.parse(text);
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // Non-JSON tool output is still a successful issue reference.
+  }
+  return { reference: text };
+}
+
+function layout(title: string, body: string): string {
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>${escapeHtml(title)} — MCP Multipass Blog</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body class="blog-body">
+    <header class="site-header">
+      <div class="site-header-inner">
+        <a class="site-title" href="/">MCP Multipass Blog</a>
+        <nav class="site-nav" aria-label="Main">
+          <a href="/">Home</a>
+          <a href="/feedback">Feedback</a>
+          <a href="/integrations">Integrations</a>
+        </nav>
+      </div>
+    </header>
+    <main class="blog-main">
+${body}
+    </main>
+    <footer class="site-footer">
+      <p>Posts and feedback delivered over MCP through MCP Multipass. No AI model or AI service is involved.</p>
+    </footer>
+  </body>
+</html>`;
+}
+
+function sourceLabel(source: "local" | "notion"): string {
+  return source === "notion" ? "Notion" : "the local custom server";
+}
+
+export function renderHomePage(listing: BlogListing): string {
+  const notice = listing.notice
+    ? `\n      <aside class="notice">${escapeHtml(listing.notice)}</aside>`
+    : "";
+  const posts =
+    listing.posts.length === 0
+      ? `\n      <p class="hint">No posts yet. Start the local custom MCP server or connect Notion under <a href="/integrations">Integrations</a>.</p>`
+      : listing.posts
+          .map(
+            (post) => `\n      <article class="post-card">
+        <h2><a href="/posts/${encodeURIComponent(post.id)}">${escapeHtml(post.title)}</a></h2>
+        ${post.date ? `<p class="post-date"><time datetime="${escapeHtml(post.date)}">${escapeHtml(post.date)}</time></p>` : ""}
+        <p class="post-summary">${escapeHtml(post.summary)}</p>
+      </article>`,
+          )
+          .join("");
+  const body = `      <section class="blog-intro">
+        <h1>Notes on connecting ordinary software</h1>
+        <p>This blog is a normal website whose content is loaded over MCP from ${escapeHtml(sourceLabel(listing.source))}.</p>
+      </section>${notice}
+      <section class="post-list" aria-label="Posts">${posts}
+      </section>`;
+  return layout("Home", body);
+}
+
+export function renderPostPage(post: Post): string {
+  const body = `      <article class="post">
+        <p class="back-link"><a href="/">&larr; All posts</a></p>
+        <h1>${escapeHtml(post.title)}</h1>
+        ${post.date ? `<p class="post-date"><time datetime="${escapeHtml(post.date)}">${escapeHtml(post.date)}</time></p>` : ""}
+        <div class="post-body">
+${renderMarkdown(post.body)}
+        </div>
+      </article>`;
+  return layout(post.title, body);
+}
+
+export function renderNotFoundPage(message: string): string {
+  return layout(
+    "Not found",
+    `      <section class="post">
+        <h1>Post not found</h1>
+        <p>${escapeHtml(message)}</p>
+        <p><a href="/">&larr; Back to all posts</a></p>
+      </section>`,
+  );
+}
+
+export function renderFeedbackPage(options: {
+  githubConnected: boolean;
+  message?: string;
+  error?: string;
+  issue?: Record<string, unknown>;
+  values?: { title?: string; body?: string };
+}): string {
+  const status = options.issue
+    ? (() => {
+        const url = typeof options.issue.html_url === "string" ? options.issue.html_url : typeof options.issue.url === "string" ? options.issue.url : "";
+        const number = options.issue.number ?? options.issue.id ?? options.issue.reference;
+        const label = number !== undefined ? `Issue #${escapeHtml(String(number))}` : "Issue";
+        const link = url ? ` — <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(url)}</a>` : "";
+        return `<p class="success">Thanks! Your feedback was filed through GitHub: ${label}${link}</p>`;
+      })()
+    : "";
+  const error = options.error ? `<p class="message error">${escapeHtml(options.error)}</p>` : "";
+  const message = options.message ? `<p class="message">${escapeHtml(options.message)}</p>` : "";
+  const connectionNote = options.githubConnected
+    ? `<p class="hint">Feedback is filed as a GitHub issue through the connected GitHub MCP server.</p>`
+    : `<p class="notice">GitHub is not connected yet. Open <a href="/integrations">Integrations</a> and connect the <strong>GitHub</strong> preset, then come back to file feedback.</p>`;
+  const body = `      <section class="feedback">
+        <h1>Reader feedback</h1>
+        <p>Have an idea or a correction? Send a note to the blog maintainers.</p>
+        ${connectionNote}
+        ${status}
+        ${error}
+        ${message}
+        <form class="feedback-form" method="post" action="/feedback">
+          <label>
+            Title
+            <input name="title" type="text" required value="${escapeHtml(options.values?.title ?? "")}" />
+          </label>
+          <label>
+            Message
+            <textarea name="body" rows="6" required>${escapeHtml(options.values?.body ?? "")}</textarea>
+          </label>
+          <button type="submit">Send feedback</button>
+        </form>
+      </section>`;
+  return layout("Feedback", body);
+}
+
+export function renderErrorPage(status: number, message: string): string {
+  return layout(
+    `Error ${status}`,
+    `      <section class="post">
+        <h1>Something went wrong</h1>
+        <p>${escapeHtml(message)}</p>
+        <p><a href="/">&larr; Back to the blog</a></p>
+      </section>`,
+  );
+}

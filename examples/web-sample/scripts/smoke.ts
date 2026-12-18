@@ -7,6 +7,7 @@ import {
   oauthFixturePath,
   startAuthGatedMcpServer,
   startSpawnedServer,
+  startToolMcpServer,
   webSampleServerPath,
 } from "./fixtures.ts";
 
@@ -60,12 +61,26 @@ async function main(): Promise<void> {
   const custom = await startSpawnedServer(customServerPath);
   const fixture = await startSpawnedServer(oauthFixturePath);
   const authServer = await startAuthGatedMcpServer(fixture.baseUrl);
+  const github = await startToolMcpServer([
+    {
+      name: "create_issue",
+      description: "Create a GitHub issue with a title and body.",
+      inputSchema: {
+        type: "object",
+        properties: { title: { type: "string" }, body: { type: "string" } },
+        required: ["title", "body"],
+      },
+      handler: (args) => ({ number: 7, html_url: "https://github.com/example/blog/issues/7", title: args.title }),
+    },
+  ]);
   let web: Awaited<ReturnType<typeof startSpawnedServer>> | null = null;
 
   try {
+    const customUrl = `${custom.baseUrl}/mcp`;
     web = await startSpawnedServer(webSampleServerPath, {
       WEB_SAMPLE_DISABLE_DOTENV: "1",
       WEB_SAMPLE_VAULT_DIR: vaultDir,
+      LOCAL_MCP_URL: customUrl,
     });
     const baseUrl = web.baseUrl;
     const vault = new TokenVault({
@@ -83,7 +98,7 @@ async function main(): Promise<void> {
     const pageResponse = await fetch(`${baseUrl}/`);
     assert(pageResponse.status === 200, `index returned ${pageResponse.status}`);
     const page = await pageResponse.text();
-    assert(page.includes("MCP Multipass Web Sample"), "index page missing title");
+    assert(page.includes("MCP Multipass Blog"), "index page missing blog title");
     assert(/No AI/i.test(page), "index page missing no-AI statement");
 
     const profilesResponse = await fetch(`${baseUrl}/api/profiles`);
@@ -93,8 +108,25 @@ async function main(): Promise<void> {
     assert(profileIds.join(",") === "github,local-custom,notion", `unexpected profiles: ${profileIds.join(",")}`);
     assert(!JSON.stringify(profiles).includes("clientSecret"), "profiles must not expose secrets");
 
+    // 0. Blog pages render posts over MCP from the local custom server and keep Integrations controls.
+    const homeResponse = await fetch(`${baseUrl}/`);
+    assert(homeResponse.status === 200, `home returned ${homeResponse.status}`);
+    const home = await homeResponse.text();
+    assert(home.includes("Connect anything, authorize anywhere"), "home missing local post title");
+    assert(/MCP Multipass/.test(home), "home missing MCP Multipass title");
+    assert(/No AI/i.test(home), "home missing no-AI statement");
+    const postResponse = await fetch(`${baseUrl}/posts/connect-anything`);
+    assert(postResponse.status === 200, `post page returned ${postResponse.status}`);
+    const post = await postResponse.text();
+    assert(post.includes("Service integration is usually rebuilt in every app"), "post page missing body");
+    const integrationsResponse = await fetch(`${baseUrl}/integrations`);
+    assert(integrationsResponse.status === 200, `integrations returned ${integrationsResponse.status}`);
+    const integrations = await integrationsResponse.text();
+    assert(integrations.includes("Connect MCP servers"), "integrations missing connect section");
+    assert(integrations.includes("Connect by URL"), "integrations missing connect-by-URL form");
+    assert(integrations.includes("Call tool"), "integrations missing tool-call form");
+
     // 1. Generic no-auth MCP server connected only by URL.
-    const customUrl = `${custom.baseUrl}/mcp`;
     const customConnect = await postJson(`${baseUrl}/api/connections`, { url: customUrl });
     assert(customConnect.status === 200, `custom connect returned ${customConnect.status}: ${customConnect.text}`);
     assert(customConnect.body.status === "connected", "custom connect did not return connected");
@@ -120,6 +152,36 @@ async function main(): Promise<void> {
     });
     assert(files.status === 200, `custom list_files returned ${files.status}`);
     assert(String(files.body.result.content[0].text).includes("hello.txt"), "custom list_files missing hello.txt");
+
+    // 1b. Feedback: blocked with clear Integrations guidance, then filed through a connected GitHub tool.
+    const feedbackPageResponse = await fetch(`${baseUrl}/feedback`);
+    assert(feedbackPageResponse.status === 200, `feedback page returned ${feedbackPageResponse.status}`);
+    const feedbackPage = await feedbackPageResponse.text();
+    assert(feedbackPage.includes("<form"), "feedback page missing form");
+    assert(feedbackPage.includes("Integrations"), "feedback page missing Integrations guidance");
+    const feedbackBlocked = await postJson(`${baseUrl}/api/feedback`, {
+      title: "Smoke feedback",
+      body: "Feedback before GitHub is connected.",
+    });
+    assert(feedbackBlocked.status === 400, `unconnected feedback returned ${feedbackBlocked.status}`);
+    assert(/GitHub/i.test(String(feedbackBlocked.body.error)), "unconnected feedback error missing GitHub guidance");
+    const githubConnect = await postJson(`${baseUrl}/api/connections`, {
+      connectionId: "github",
+      url: `${github.baseUrl}/mcp`,
+    });
+    assert(githubConnect.status === 200, `github stand-in connect returned ${githubConnect.status}: ${githubConnect.text}`);
+    assert(githubConnect.body.status === "connected", "github stand-in connect did not return connected");
+    const feedbackFiled = await postJson(`${baseUrl}/api/feedback`, {
+      title: "Smoke feedback",
+      body: "Feedback filed through the connected GitHub tool.",
+    });
+    assert(feedbackFiled.status === 200, `connected feedback returned ${feedbackFiled.status}: ${feedbackFiled.text}`);
+    assert(feedbackFiled.body.status === "created", "connected feedback did not return created");
+    assert(github.calls.length === 1, `github issue tool called ${github.calls.length} times`);
+    assert(github.calls[0]!.arguments.title === "Smoke feedback", "github issue title mismatch");
+    assert(github.calls[0]!.arguments.body === "Feedback filed through the connected GitHub tool.", "github issue body mismatch");
+    const githubDisconnect = await postJson(`${baseUrl}/api/disconnect`, { connection: "github", clearTokens: true });
+    assert(githubDisconnect.status === 200, `github stand-in disconnect returned ${githubDisconnect.status}`);
 
     // 2. OAuth-gated MCP server using the local OAuth fixture through the web API.
     const authUrl = `${authServer.baseUrl}/mcp`;
@@ -206,6 +268,7 @@ async function main(): Promise<void> {
   } finally {
     if (web) await web.stop();
     await authServer.stop();
+    await github.stop();
     await fixture.stop();
     await custom.stop();
     await rm(dir, { recursive: true, force: true });

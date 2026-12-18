@@ -1,6 +1,6 @@
-# TypeScript Web Sample (MCP Multipass MVP)
+# TypeScript Web Sample — MCP Multipass Blog
 
-A conventional local web page plus a tiny zero-dependency Node HTTP server (Node 24 runs `.ts` directly via type stripping). The browser talks only to the local backend; the backend uses the existing `@mcp-multipass/sdk-js` SDK for every authorization flow, token vault operation, tool discovery, and tool invocation. **No AI model or AI service is involved.**
+A conventional blog website plus a tiny zero-dependency Node HTTP server (Node 24 runs `.ts` directly via type stripping). Posts, feedback and integrations all flow through the existing `@mcp-multipass/sdk-js` SDK for authorization, token vault operations, tool discovery, and tool invocation. **No AI model or AI service is involved.**
 
 ## Run locally
 
@@ -23,29 +23,47 @@ Environment variables are read from the process environment and `examples/web-sa
 
 - `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`: GitHub OAuth App credentials for the pre-registered GitHub MCP path. Create a GitHub OAuth App with a loopback callback (`http://127.0.0.1:<port>/callback`); the SDK uses an ephemeral loopback port by default, or set `WEB_SAMPLE_CALLBACK_URL` to a fixed one.
 - Notion uses dynamic client registration discovered from the Notion MCP server; no credentials are configured in code.
-- `PORT` (default `8800`), `HOST` (default `127.0.0.1`), `LOCAL_MCP_URL`, `WEB_SAMPLE_VAULT_DIR`, `WEB_SAMPLE_CALLBACK_URL`.
+- `PORT` (default `8800`), `HOST` (default `127.0.0.1`), `LOCAL_MCP_URL` (default `http://127.0.0.1:8786/mcp`), `WEB_SAMPLE_VAULT_DIR`, `WEB_SAMPLE_CALLBACK_URL`.
+- Notion CMS sync: `NOTION_POSTS_TOOL` (optional database query/search tool name from the connected Notion tools list) and `NOTION_POSTS_ARGUMENTS` (optional JSON object of arguments). If unset, the adapter looks for a connected Notion tool whose name/description queries a database; otherwise the blog falls back to the local server.
+- GitHub feedback: `GITHUB_ISSUE_TOOL` (optional issue-creation tool name from the connected GitHub tools list), `GITHUB_ISSUE_ARGUMENTS` (optional JSON object merged into the call), and `GITHUB_REPO` (`owner/repo`, used when the tool schema asks for owner/repo). If `GITHUB_ISSUE_TOOL` is unset, the adapter picks a connected tool whose name/description creates issues.
 
 The token vault defaults to `~/.mcp-multipass/web-sample/` (`vault.key` + encrypted `vault.json`). Token values are never returned by the API or exposed to the browser.
+
+## Blog flow
+
+| Route | Behavior |
+|---|---|
+| `/` | Server-rendered home page listing posts (title, date, summary) newest first. Default source is the local custom MCP server's `posts_list`; the app auto-connects `LOCAL_MCP_URL` when needed so the blog works offline. |
+| `/posts/:id` | Post page rendering the markdown body from `posts_get` (or the Notion page record). Safe minimal markdown: headings, paragraphs, bold/italic, links; raw HTML is escaped. |
+| `/feedback` | Reader feedback form. With a connected GitHub connection, `POST /feedback` files a GitHub issue through the connected GitHub tool. Without GitHub, the page explains how to connect the GitHub preset under Integrations. |
+| `/integrations` | The MCP Multipass demo panel: connect by URL, GitHub/Notion presets, connection and token status (stored/refreshable), tools list, and a small tool-call form. Existing `/api/...` endpoints remain available. |
+
+### Offline default vs live provider proof
+
+- **Offline default (deterministic):** the bundled local custom MCP server exposes `posts_list`/`posts_get`; no credentials or network are needed. Tests use this path.
+- **Notion live proof:** connect the Notion preset under Integrations. The Notion adapter calls the connected Notion database query/search tool via the SDK, maps each page's title, date, summary and body to a blog post, and falls back to local posts with a visible notice if Notion is absent or the tool is unavailable. The repository docs only verified `notion-get-self` live, so database query tool names are discovered or supplied via `NOTION_POSTS_TOOL` rather than invented in code.
+- **GitHub feedback live proof:** connect the GitHub preset under Integrations and submit `/feedback`. The adapter uses the connected GitHub tool that creates issues (discovered or supplied via `GITHUB_ISSUE_TOOL`). The repository docs verified `get_me` live; issue tool names are not hardcoded.
 
 ## Screens and MVP criteria
 
 | Screen / flow | Criteria demonstrated |
 |---|---|
-| **1. Connect MCP servers** — presets (local custom, GitHub, Notion) plus a generic **Connect by URL** form | S3.1 multiple independent MCP servers; S3.2 one SDK handles every authorization flow; S3.6 any compatible server connects by URL with optional client data, no provider-specific code |
+| **Blog pages** — home, post, feedback | S4 blog skin; content and feedback delivered over MCP, no provider-specific SDK code in the UI |
+| **Integrations — connect MCP servers** — presets (local custom, GitHub, Notion) plus generic **Connect by URL** | S3.1 multiple independent MCP servers; S3.2 one SDK handles every authorization flow; S3.6 any compatible server connects by URL with optional client data |
 | **Authorization panel** — opens the SDK-generated authorization URL and polls the local loopback callback | S3.2 PKCE/discovery/DCR/pre-registered flow driven by the same SDK; S3.5 tokens stay server-side |
-| **2. Connected servers and token status** — shows stored/refreshable status and **Refresh token** | S3.5 encrypted vault storage, refresh, per-connection isolation; no token values in browser responses |
-| **3. Discover and call tools** — tool list with schemas, JSON arguments form, result viewer | S3.4 programmatic `tools/list` and `tools/call`; S3.3 deterministic, no AI |
+| **Connected servers and token status** — stored/refreshable status and **Refresh token** | S3.5 encrypted vault storage, refresh, per-connection isolation; no token values in browser responses |
+| **Discover and call tools** — tool list with schemas, JSON arguments form, result viewer | S3.4 programmatic `tools/list` and `tools/call`; S3.3 deterministic, no AI |
 | **No AI anywhere** — banner, `/health` reports `aiInvolved: false` | S3.3 no AI model or AI service |
 
 ## Smoke check (offline, deterministic)
 
-Starts the local custom MCP server, the local OAuth test fixture, an in-process auth-gated MCP server, and the web sample server, then exercises the API end-to-end without network access:
+Starts the local custom MCP server, the local OAuth test fixture, an in-process auth-gated MCP server, a GitHub issue stand-in, and the web sample server, then exercises the app end-to-end without network access:
 
 ```bash
 node examples/web-sample/scripts/smoke.ts
 ```
 
-It verifies generic URL connect, `tools/list`, `tools/call`, OAuth discovery/PKCE through the API, encrypted vault storage with no token leakage in API responses, token refresh rotation, and disconnect. Prints `PASS` or `FAIL` and exits `0` or non-zero.
+It verifies the blog home/post pages from the local custom server, the Integrations page, feedback blocked without GitHub and filed through a connected GitHub stand-in, generic URL connect, `tools/list`, `tools/call`, OAuth discovery/PKCE through the API, encrypted vault storage with no token leakage in API responses, token refresh rotation, and disconnect. Prints `PASS` or `FAIL` and exits `0` or non-zero.
 
 ## Tests
 
@@ -53,4 +71,4 @@ It verifies generic URL connect, `tools/list`, `tools/call`, OAuth discovery/PKC
 node --test examples/web-sample/test/*.test.ts
 ```
 
-Deterministic `node:test` tests use the same local fixtures and a temporary vault directory outside the worktree.
+Deterministic `node:test` tests use the same local fixtures and a temporary vault directory outside the worktree. They cover the local blog flow, Notion adapter + safe markdown + fallback, feedback connected/unconnected, Integrations endpoints, and the original OAuth/vault/tool flows.

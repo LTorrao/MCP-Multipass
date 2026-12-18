@@ -65,3 +65,9 @@ Out of sprint scope: React/Vue/Angular components, hosted service registry, full
 - Docs updated to UE 5.9 and the in-project plugin layout (`dfc722f`).
 - Native review: whole-range start (`11410db..HEAD`) stopped at preflight with `lens_context_budget_exceeded` (no authority created); per-commit review candidates remain available for later.
 - Final verification: JS suite 51/51 (unit 32, integration 4, conformance 5, security 8, interop 2), C# SDK 8/8, WPF todo 5/5, web sample API 5/5 and smoke PASS.
+
+### Zero-config judge experience and standalone game zip (T6, T7)
+
+- Web blog and WPF todo now auto-start the bundled local MCP server when the default `http://127.0.0.1:8786/mcp` is not answering; an already-running server is reused, non-default URLs never spawn.
+- Unreal release zip is standalone: `scripts/standalone-mcp-server` builds a self-contained `mcp-server.exe` (esbuild bundle + Node SEA) from the custom server; the game spawns it for the default local URL when nothing is listening, terminates it on exit, and falls back gracefully when missing. Reuse of a pre-started server verified. Zip rebuilt to 263 MB including `McpServer/mcp-server.exe`.
+- Game repos mode (`-mcpfeedmode=repos`) connects to the GitHub MCP profile with OAuth and lists repositories; live consent is a presenter-only step.

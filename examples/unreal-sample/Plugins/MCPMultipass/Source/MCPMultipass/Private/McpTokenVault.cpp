@@ -474,7 +474,10 @@ bool FMcpTokenVault::ListConnectionIds(TArray<FString>& OutIds, FMcpError& OutEr
 	{
 		return true;
 	}
-	(*Entries)->Values.GetKeys(OutIds);
+	for (const auto& Entry : (*Entries)->Values)
+	{
+		OutIds.Add(FString(*Entry.Key));
+	}
 	OutIds.Sort();
 	return true;
 }

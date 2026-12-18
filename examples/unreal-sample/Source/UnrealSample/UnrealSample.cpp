@@ -47,13 +47,13 @@ public:
 			FParse::Value(FCommandLine::Get(), TEXT("mcpclientid="), SmokeClientId);
 			FParse::Value(FCommandLine::Get(), TEXT("mcpclientsecret="), SmokeClientSecret);
 			bAutoApprove = FParse::Param(FCommandLine::Get(), TEXT("mcpautoapprove"));
-			FCoreDelegates::OnPostEngineInit.AddRaw(this, &FUnrealSampleModule::RunSmokeTest);
+			FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FUnrealSampleModule::RunSmokeTest);
 		}
 	}
 
 	virtual void ShutdownModule() override
 	{
-		FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+		FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 	}
 
 private:

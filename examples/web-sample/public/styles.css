@@ -331,3 +331,42 @@ button:hover {
 code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
+
+.mail-section {
+  margin-block: 1.5rem;
+}
+
+.mail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.mail-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.mail-item {
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+}
+
+.mail-subject {
+  margin: 0 0 0.25rem;
+  font-size: 1.05rem;
+}
+
+.mail-meta {
+  margin: 0 0 0.25rem;
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+
+.mail-snippet {
+  margin: 0;
+}

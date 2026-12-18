@@ -72,54 +72,88 @@ function renderPresets() {
   }
 }
 
-async function connectTarget(payload) {
-  setMessage("Connecting…");
-  elements.authPanel.classList.add("hidden");
+async function connectTarget(payload, options = {}) {
+  const status = options.status;
+  const onConnected = options.onConnected;
+  const say = (text, isError = false) => {
+    if (status) {
+      status.textContent = text;
+      status.classList.toggle("error", isError);
+      return;
+    }
+    setMessage(text, isError);
+  };
+  say("Connecting…");
+  if (elements.authPanel) elements.authPanel.classList.add("hidden");
   try {
     const result = await api("/api/connections", {
       method: "POST",
       body: JSON.stringify(payload),
     });
     if (result.status === "connected") {
-      setMessage(`Connected: ${result.connectionId}`);
+      if (onConnected) {
+        onConnected(result.connectionId);
+        return;
+      }
+      say(`Connected: ${result.connectionId}`);
       await refreshConnections();
       await listTools(result.connectionId);
       return;
     }
     if (result.status === "authorization_required") {
-      setMessage("Authorization required. Complete the browser step.");
-      elements.authPanel.classList.remove("hidden");
-      elements.authLink.href = result.authorizationUrl;
-      elements.authStatus.textContent = "Waiting for the loopback callback…";
+      say("Authorization required. Complete the browser step.");
+      if (elements.authPanel) {
+        elements.authPanel.classList.remove("hidden");
+        elements.authLink.href = result.authorizationUrl;
+        elements.authStatus.textContent = "Waiting for the loopback callback…";
+      }
       window.open(result.authorizationUrl, "_blank", "noopener,noreferrer");
-      await pollAuthorization(result.attemptId);
+      await pollAuthorization(result.attemptId, options);
     }
   } catch (error) {
-    setMessage(error instanceof Error ? error.message : String(error), true);
+    say(error instanceof Error ? error.message : String(error), true);
   }
 }
 
-async function pollAuthorization(attemptId) {
+async function pollAuthorization(attemptId, options = {}) {
+  const status = options.status;
+  const onConnected = options.onConnected;
+  const sayStatus = (text) => {
+    if (status) status.textContent = text;
+    else if (elements.authStatus) elements.authStatus.textContent = text;
+  };
+  const sayMessage = (text, isError = false) => {
+    if (status) {
+      status.textContent = text;
+      status.classList.toggle("error", isError);
+      return;
+    }
+    setMessage(text, isError);
+  };
   const deadline = Date.now() + 5 * 60 * 1000;
   while (Date.now() < deadline) {
     const attempt = await api(`/api/authorizations/${encodeURIComponent(attemptId)}`);
     if (attempt.status === "connected") {
-      elements.authStatus.textContent = `Authorized: ${attempt.connectionId}`;
-      elements.authPanel.classList.add("hidden");
-      setMessage(`Connected: ${attempt.connectionId}`);
+      sayStatus(`Authorized: ${attempt.connectionId}`);
+      if (elements.authPanel) elements.authPanel.classList.add("hidden");
+      if (onConnected) {
+        onConnected(attempt.connectionId);
+        return;
+      }
+      sayMessage(`Connected: ${attempt.connectionId}`);
       await refreshConnections();
       await listTools(attempt.connectionId);
       return;
     }
     if (attempt.status === "failed") {
-      elements.authStatus.textContent = `Authorization failed: ${attempt.error}`;
-      setMessage(`Authorization failed: ${attempt.error}`, true);
+      sayStatus(`Authorization failed: ${attempt.error}`);
+      sayMessage(`Authorization failed: ${attempt.error}`, true);
       return;
     }
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
-  elements.authStatus.textContent = "Timed out waiting for authorization.";
-  setMessage("Timed out waiting for authorization.", true);
+  sayStatus("Timed out waiting for authorization.");
+  sayMessage("Timed out waiting for authorization.", true);
 }
 
 function tokenSummary(tokenStatus) {
@@ -296,72 +330,123 @@ async function listTools(connection) {
   }
 }
 
-elements.connectForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const payload = {
-    url: document.getElementById("server-url").value.trim(),
+function initGmail() {
+  const status = document.getElementById("gmail-status");
+  const signIn = document.getElementById("gmail-signin");
+  const signOut = document.getElementById("gmail-signout");
+  const setStatus = (text, isError = false) => {
+    if (!status) return;
+    status.textContent = text;
+    status.classList.toggle("error", isError);
   };
-  const scopes = parseScopes(document.getElementById("server-scopes").value);
-  if (scopes.length > 0) payload.scopes = scopes;
-  const resource = document.getElementById("server-resource").value.trim();
-  if (resource.length > 0) payload.resource = resource;
-  const clientId = document.getElementById("server-client-id").value.trim();
-  if (clientId.length > 0) payload.clientId = clientId;
-  const clientSecret = document.getElementById("server-client-secret").value;
-  if (clientSecret.length > 0) payload.clientSecret = clientSecret;
-  await connectTarget(payload);
-});
-
-elements.refreshConnections.addEventListener("click", () => {
-  refreshConnections().catch((error) => setMessage(String(error), true));
-});
-
-elements.listTools.addEventListener("click", () => {
-  listTools(elements.toolConnection.value);
-});
-
-elements.callForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const connection = elements.toolConnection.value;
-  if (!connection) {
-    setMessage("Connect and select a server first.", true);
-    return;
-  }
-  let args;
-  try {
-    args = JSON.parse(elements.toolArguments.value || "{}");
-  } catch {
-    setMessage("Arguments must be valid JSON.", true);
-    return;
-  }
-  try {
-    const data = await api("/api/tools/call", {
-      method: "POST",
-      body: JSON.stringify({
-        connection,
-        tool: elements.toolName.value.trim(),
-        arguments: args,
-      }),
+  if (signIn) {
+    signIn.addEventListener("click", async () => {
+      signIn.disabled = true;
+      setStatus("Connecting…");
+      await connectTarget(
+        { profile: "gmail" },
+        {
+          status,
+          onConnected: () => {
+            window.location.reload();
+          },
+        },
+      );
+      signIn.disabled = false;
     });
-    elements.callResult.textContent = JSON.stringify(data.result, null, 2);
-  } catch (error) {
-    elements.callResult.textContent = String(error instanceof Error ? error.message : error);
-    setMessage(error instanceof Error ? error.message : String(error), true);
   }
-});
-
-async function init() {
-  try {
-    const data = await api("/api/profiles");
-    state.profiles = data.profiles ?? [];
-    renderPresets();
-    const local = state.profiles.find((profile) => profile.kind === "url");
-    if (local) document.getElementById("server-url").value = local.url;
-    await refreshConnections();
-    renderTools([]);
-  } catch (error) {
-    setMessage(error instanceof Error ? error.message : String(error), true);
+  if (signOut) {
+    signOut.addEventListener("click", async () => {
+      signOut.disabled = true;
+      setStatus("Signing out…");
+      try {
+        await api("/api/disconnect", {
+          method: "POST",
+          body: JSON.stringify({ connection: "gmail", clearTokens: true }),
+        });
+        window.location.reload();
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : String(error), true);
+        signOut.disabled = false;
+      }
+    });
   }
 }
 
-init();
+function initIntegrationsPage() {
+  elements.connectForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const payload = {
+      url: document.getElementById("server-url").value.trim(),
+    };
+    const scopes = parseScopes(document.getElementById("server-scopes").value);
+    if (scopes.length > 0) payload.scopes = scopes;
+    const resource = document.getElementById("server-resource").value.trim();
+    if (resource.length > 0) payload.resource = resource;
+    const clientId = document.getElementById("server-client-id").value.trim();
+    if (clientId.length > 0) payload.clientId = clientId;
+    const clientSecret = document.getElementById("server-client-secret").value;
+    if (clientSecret.length > 0) payload.clientSecret = clientSecret;
+    await connectTarget(payload);
+  });
+
+  elements.refreshConnections.addEventListener("click", () => {
+    refreshConnections().catch((error) => setMessage(String(error), true));
+  });
+
+  elements.listTools.addEventListener("click", () => {
+    listTools(elements.toolConnection.value);
+  });
+
+  elements.callForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const connection = elements.toolConnection.value;
+    if (!connection) {
+      setMessage("Connect and select a server first.", true);
+      return;
+    }
+    let args;
+    try {
+      args = JSON.parse(elements.toolArguments.value || "{}");
+    } catch {
+      setMessage("Arguments must be valid JSON.", true);
+      return;
+    }
+    try {
+      const data = await api("/api/tools/call", {
+        method: "POST",
+        body: JSON.stringify({
+          connection,
+          tool: elements.toolName.value.trim(),
+          arguments: args,
+        }),
+      });
+      elements.callResult.textContent = JSON.stringify(data.result, null, 2);
+    } catch (error) {
+      elements.callResult.textContent = String(error instanceof Error ? error.message : error);
+      setMessage(error instanceof Error ? error.message : String(error), true);
+    }
+  });
+
+  async function run() {
+    try {
+      const data = await api("/api/profiles");
+      state.profiles = data.profiles ?? [];
+      renderPresets();
+      const local = state.profiles.find((profile) => profile.kind === "url");
+      if (local) document.getElementById("server-url").value = local.url;
+      await refreshConnections();
+      renderTools([]);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error), true);
+    }
+  }
+
+  run();
+}
+
+if (document.getElementById("gmail-section")) {
+  initGmail();
+} else {
+  initIntegrationsPage();
+}

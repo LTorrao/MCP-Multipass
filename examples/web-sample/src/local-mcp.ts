@@ -25,7 +25,7 @@ export function isDefaultLocalMcpUrl(env: Record<string, string | undefined>): b
   return target === fallback;
 }
 
-function isListening(host: string, port: number, timeoutMs = 500): Promise<boolean> {
+export function isListening(host: string, port: number, timeoutMs = 500): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = connect({ host, port });
     let settled = false;
@@ -46,7 +46,7 @@ export interface ManagedLocalMcpServer {
   stop: () => Promise<void>;
 }
 
-function killChild(child: ChildProcess): Promise<void> {
+export function killChild(child: ChildProcess): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
@@ -148,10 +148,11 @@ export async function ensureLocalMcpServer(
   };
 }
 
-async function waitForHealthWithExit(
+export async function waitForHealthWithExit(
   baseUrl: string,
   child: ChildProcess,
   getStderr: () => string,
+  label = "Local custom MCP server",
   timeoutMs = 10_000,
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -160,7 +161,7 @@ async function waitForHealthWithExit(
     if (child.exitCode !== null || child.signalCode !== null) {
       const stderr = getStderr().trim();
       throw new Error(
-        `Local custom MCP server exited before becoming ready (${child.exitCode ?? child.signalCode})` +
+        `${label} exited before becoming ready (${child.exitCode ?? child.signalCode})` +
           (stderr.length > 0 ? `: ${stderr}` : ""),
       );
     }
@@ -173,5 +174,5 @@ async function waitForHealthWithExit(
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  throw new Error(`Local custom MCP server did not become healthy at ${baseUrl}: ${String(lastError)}`);
+  throw new Error(`${label} did not become healthy at ${baseUrl}: ${String(lastError)}`);
 }

@@ -14,12 +14,15 @@ import {
   loadBlogPosts,
   renderErrorPage,
   renderFeedbackPage,
+  renderGmailInboxPage,
   renderHomePage,
+  renderMailPage,
   renderNotFoundPage,
   renderPostPage,
   submitFeedback,
 } from "./blog.ts";
 import { embeddedAssets } from "./embedded-assets.ts";
+import { ensureGmailConnection, isGmailConfigured, loadGmailHomeState, loadGmailMessage } from "./gmail.ts";
 import { resolveLocalMcpUrl } from "./local-mcp.ts";
 
 export interface WebSampleOptions {
@@ -210,8 +213,42 @@ export class WebSampleApp {
       }
 
       if (method === "GET" && url.pathname === "/") {
+        const gmail = await loadGmailHomeState(this);
+        if (gmail?.connected) {
+          htmlResponse(res, 200, renderGmailInboxPage(gmail));
+          return;
+        }
         const listing = await loadBlogPosts(this);
-        htmlResponse(res, 200, renderHomePage(listing));
+        htmlResponse(res, 200, renderHomePage(listing, gmail));
+        return;
+      }
+
+      if (method === "GET" && url.pathname.startsWith("/mail/")) {
+        const id = decodeURIComponent(url.pathname.slice("/mail/".length));
+        if (!isGmailConfigured(this.env)) {
+          htmlResponse(res, 404, renderErrorPage(404, "Gmail is not configured on this server."));
+          return;
+        }
+        const connection = await ensureGmailConnection(this);
+        if (!connection.connected || connection.connectionId === null) {
+          htmlResponse(
+            res,
+            404,
+            renderErrorPage(404, "Gmail is not connected. Return home and sign in with Google."),
+          );
+          return;
+        }
+        try {
+          const message = await loadGmailMessage(this, connection.connectionId, id);
+          if (!message) {
+            htmlResponse(res, 404, renderErrorPage(404, `No Gmail message with id: ${id}`));
+            return;
+          }
+          htmlResponse(res, 200, renderMailPage(message));
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error);
+          htmlResponse(res, 404, renderErrorPage(404, `Could not load the Gmail message (${detail}).`));
+        }
         return;
       }
 
@@ -449,6 +486,13 @@ export class WebSampleApp {
           kind: "profile",
           profile: "notion",
           configured: true,
+        },
+        {
+          id: "gmail",
+          label: "Gmail",
+          kind: "profile",
+          profile: "gmail",
+          configured: isGmailConfigured(this.env),
         },
       ],
     };

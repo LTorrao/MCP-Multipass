@@ -1,5 +1,6 @@
 import type { McpCallResult, McpTool } from "../../../packages/mcp-client/src/index.ts";
 import type { Multipass } from "../../../packages/sdk-js/src/index.ts";
+import type { TokenVault } from "../../../packages/token-vault/src/index.ts";
 import { escapeHtml, renderMarkdown } from "./markdown.ts";
 import { resolveLocalMcpUrl } from "./local-mcp.ts";
 
@@ -14,9 +15,29 @@ export interface Post extends PostSummary {
   body: string;
 }
 
+export interface MailSummary {
+  id: string;
+  from: string;
+  subject: string;
+  date: string;
+  snippet: string;
+}
+
+export interface MailMessage extends MailSummary {
+  body: string;
+}
+
+export interface GmailHomeState {
+  configured: boolean;
+  connected: boolean;
+  messages: MailSummary[];
+  error?: string;
+}
+
 export interface BlogHost {
   env: Record<string, string | undefined>;
   metadata: Map<string, { id: string; label: string; connectedAt: number }>;
+  vault: TokenVault;
   multipass: Multipass;
   _connect(body: Record<string, unknown>): Promise<Record<string, unknown>>;
 }
@@ -38,7 +59,7 @@ function localUrl(host: BlogHost): string {
   return resolveLocalMcpUrl(host.env);
 }
 
-function resultText(result: McpCallResult): string {
+export function resultText(result: McpCallResult): string {
   const text = (result.content ?? [])
     .map((item) => (typeof item.text === "string" ? item.text : ""))
     .join("\n")
@@ -49,7 +70,7 @@ function resultText(result: McpCallResult): string {
   return text;
 }
 
-function parseJson(text: string, label: string): unknown {
+export function parseJson(text: string, label: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
@@ -163,7 +184,7 @@ async function ensureLocalConnection(host: BlogHost): Promise<string> {
   return url;
 }
 
-function findConnection(host: BlogHost, kind: "notion" | "github"): string | null {
+export function findConnection(host: BlogHost, kind: string): string | null {
   for (const [id, metadata] of host.metadata) {
     if (id === kind || metadata.label === kind) return id;
   }
@@ -305,7 +326,8 @@ export async function submitFeedback(
   return { reference: text };
 }
 
-function layout(title: string, body: string): string {
+function layout(title: string, body: string, includeAppScript = false): string {
+  const script = includeAppScript ? `\n    <script type="module" src="/app.js"></script>` : "";
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -330,7 +352,7 @@ ${body}
     </main>
     <footer class="site-footer">
       <p>Posts and feedback delivered over MCP through MCP Multipass. No AI model or AI service is involved.</p>
-    </footer>
+    </footer>${script}
   </body>
 </html>`;
 }
@@ -339,7 +361,42 @@ function sourceLabel(source: "local" | "notion"): string {
   return source === "notion" ? "Notion" : "the local custom server";
 }
 
-export function renderHomePage(listing: BlogListing): string {
+function renderGmailSignInSection(gmail: GmailHomeState): string {
+  const error = gmail.error
+    ? `\n        <p class="notice">Gmail is unavailable (${escapeHtml(gmail.error)}). Sign in again to reconnect.</p>`
+    : "";
+  return `<section class="mail-section" id="gmail-section" aria-label="Gmail">
+        <h2>Gmail</h2>
+        <p class="hint">Sign in with Google to read your inbox here instead of the local posts.</p>${error}
+        <button id="gmail-signin" type="button">Sign in with Google</button>
+        <p id="gmail-status" class="message" aria-live="polite"></p>
+      </section>`;
+}
+
+function renderGmailInboxSection(gmail: GmailHomeState): string {
+  const items =
+    gmail.messages.length === 0
+      ? `\n        <p class="hint">Your inbox has no messages to show.</p>`
+      : `\n        <ul class="mail-list">${gmail.messages
+          .map(
+            (message) => `\n          <li class="mail-item">
+            <h3 class="mail-subject"><a href="/mail/${encodeURIComponent(message.id)}">${escapeHtml(message.subject)}</a></h3>
+            <p class="mail-meta"><span class="mail-from">${escapeHtml(message.from)}</span>${message.date ? ` — <time datetime="${escapeHtml(message.date)}">${escapeHtml(message.date)}</time>` : ""}</p>
+            <p class="mail-snippet">${escapeHtml(message.snippet)}</p>
+          </li>`,
+          )
+          .join("")}
+        </ul>`;
+  return `<section class="mail-section" id="gmail-section" aria-label="Gmail inbox">
+        <div class="mail-header">
+          <h2>Inbox</h2>
+          <button id="gmail-signout" type="button">Sign out</button>
+        </div>
+        <p id="gmail-status" class="message" aria-live="polite"></p>${items}
+      </section>`;
+}
+
+export function renderHomePage(listing: BlogListing, gmail: GmailHomeState | null = null): string {
   const notice = listing.notice
     ? `\n      <aside class="notice">${escapeHtml(listing.notice)}</aside>`
     : "";
@@ -355,13 +412,41 @@ export function renderHomePage(listing: BlogListing): string {
       </article>`,
           )
           .join("");
+  const gmailSection = gmail ? `\n      ${renderGmailSignInSection(gmail)}` : "";
   const body = `      <section class="blog-intro">
         <h1>Notes on connecting ordinary software</h1>
         <p>This blog is a normal website whose content is loaded over MCP from ${escapeHtml(sourceLabel(listing.source))}.</p>
-      </section>${notice}
+      </section>${gmailSection}${notice}
       <section class="post-list" aria-label="Posts">${posts}
       </section>`;
-  return layout("Home", body);
+  return layout("Home", body, gmail !== null);
+}
+
+export function renderGmailInboxPage(gmail: GmailHomeState): string {
+  const body = `      <section class="blog-intro">
+        <h1>Your Gmail inbox</h1>
+        <p>Emails are loaded over MCP through MCP Multipass; sign-in tokens stay in the server-side vault.</p>
+      </section>
+      ${renderGmailInboxSection(gmail)}`;
+  return layout("Inbox", body, true);
+}
+
+export function renderMailPage(message: MailMessage): string {
+  const paragraphs = message.body
+    .split(/\r?\n\r?\n/)
+    .map((chunk) => chunk.trim())
+    .filter((chunk) => chunk.length > 0)
+    .map((chunk) => `<p>${escapeHtml(chunk).replace(/\r?\n/g, "<br />")}</p>`)
+    .join("\n");
+  const body = `      <article class="post mail-message">
+        <p class="back-link"><a href="/">&larr; Back to inbox</a></p>
+        <h1>${escapeHtml(message.subject)}</h1>
+        <p class="mail-meta"><span class="mail-from">${escapeHtml(message.from)}</span>${message.date ? ` — <time datetime="${escapeHtml(message.date)}">${escapeHtml(message.date)}</time>` : ""}</p>
+        <div class="post-body">
+${paragraphs || "<p></p>"}
+        </div>
+      </article>`;
+  return layout(message.subject, body);
 }
 
 export function renderPostPage(post: Post): string {

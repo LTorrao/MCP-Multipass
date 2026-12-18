@@ -28,6 +28,7 @@ import {
   isGmailConfigured,
   loadGmailHomeState,
   loadGmailMessage,
+  publicGmailError,
 } from "./gmail.ts";
 import { resolveLocalMcpUrl } from "./local-mcp.ts";
 
@@ -230,7 +231,17 @@ export class WebSampleApp {
       }
 
       if (method === "GET" && url.pathname.startsWith("/mail/")) {
-        const id = decodeURIComponent(url.pathname.slice("/mail/".length));
+        let id = "";
+        try {
+          id = decodeURIComponent(url.pathname.slice("/mail/".length));
+        } catch {
+          htmlResponse(res, 404, renderErrorPage(404, "No Gmail message with that id."));
+          return;
+        }
+        if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) {
+          htmlResponse(res, 404, renderErrorPage(404, "No Gmail message with that id."));
+          return;
+        }
         if (!isGmailConfigured(this.env)) {
           htmlResponse(res, 404, renderErrorPage(404, "Gmail is not configured on this server."));
           return;
@@ -247,12 +258,13 @@ export class WebSampleApp {
         try {
           const message = await loadGmailMessage(this, connection.connectionId, id);
           if (!message) {
-            htmlResponse(res, 404, renderErrorPage(404, `No Gmail message with id: ${id}`));
+            htmlResponse(res, 404, renderErrorPage(404, "No Gmail message with that id."));
             return;
           }
           htmlResponse(res, 200, renderMailPage(message));
         } catch (error) {
-          if (isGmailAuthFailure(error)) {
+          const authFailure = isGmailAuthFailure(error);
+          if (authFailure) {
             try {
               await this.multipass.disconnect(connection.connectionId);
             } catch {
@@ -265,8 +277,11 @@ export class WebSampleApp {
               // Best effort cleanup.
             }
           }
-          const detail = error instanceof Error ? error.message : String(error);
-          htmlResponse(res, 404, renderErrorPage(404, `Could not load the Gmail message (${detail}).`));
+          htmlResponse(
+            res,
+            authFailure ? 401 : 502,
+            renderErrorPage(authFailure ? 401 : 502, publicGmailError(error)),
+          );
         }
         return;
       }

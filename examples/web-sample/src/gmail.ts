@@ -44,9 +44,15 @@ async function clearGmailSession(host: BlogHost, connectionId: string | null): P
   }
 }
 
-function shortMessage(message: string): string {
-  const singleLine = message.replace(/\s+/g, " ").trim();
-  return singleLine.length > 160 ? `${singleLine.slice(0, 157)}...` : singleLine;
+/**
+ * Classifies a Gmail failure for the browser without echoing raw upstream
+ * OAuth/MCP error text (which can include token or endpoint details).
+ */
+export function publicGmailError(error: unknown): string {
+  if (isGmailAuthFailure(error)) {
+    return "Gmail sign-in is required. Return home and sign in with Google.";
+  }
+  return "Gmail is unavailable right now. Try again in a moment.";
 }
 
 function stringField(record: Record<string, unknown>, ...keys: string[]): string {
@@ -105,8 +111,7 @@ export async function ensureGmailConnection(host: BlogHost): Promise<GmailConnec
     // The stored tokens could not reconnect silently; clear them so the page
     // returns to the sign-in state instead of retrying a dead session forever.
     await clearGmailSession(host, null);
-    const message = error instanceof Error ? error.message : String(error);
-    return { connected: false, connectionId: null, error: shortMessage(message) };
+    return { connected: false, connectionId: null, error: publicGmailError(error) };
   }
 }
 
@@ -125,6 +130,14 @@ export async function loadGmailMessage(
   id: string,
 ): Promise<MailMessage | null> {
   const result = await host.multipass.tools.call(connectionId, "gmail_get_message", { id });
+  if (result.isError) {
+    const text = (result.content ?? [])
+      .map((item) => (typeof item.text === "string" ? item.text : ""))
+      .join("\n")
+      .trim();
+    if (/^Unknown message:/i.test(text)) return null;
+    throw new Error(text || "gmail_get_message failed");
+  }
   const parsed = parseJson(resultText(result), "gmail_get_message");
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     throw new Error("gmail_get_message did not return a message object");
@@ -161,7 +174,6 @@ export async function loadGmailHomeState(host: BlogHost): Promise<GmailHomeState
     if (isGmailAuthFailure(error)) {
       await clearGmailSession(host, connection.connectionId);
     }
-    const message = error instanceof Error ? error.message : String(error);
-    return { configured: true, connected: false, messages: [], error: shortMessage(message) };
+    return { configured: true, connected: false, messages: [], error: publicGmailError(error) };
   }
 }

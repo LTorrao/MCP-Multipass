@@ -26,6 +26,7 @@ interface FakeGmailServer {
 interface FakeGmailServerOptions {
   acceptedToken?: string;
   failTools?: boolean;
+  toolError?: string;
 }
 
 async function startFakeGmailMcpServer(options: FakeGmailServerOptions = {}): Promise<FakeGmailServer> {
@@ -145,7 +146,7 @@ async function startFakeGmailMcpServer(options: FakeGmailServerOptions = {}): Pr
       };
     } else if (method === "tools/call") {
       if (options.failTools) {
-        payload = { jsonrpc: "2.0", id, error: { code: -32000, message: "Gmail API unavailable" } };
+        payload = { jsonrpc: "2.0", id, error: { code: -32000, message: options.toolError ?? "Gmail API unavailable" } };
       } else {
         const params = (message.params ?? {}) as Record<string, unknown>;
         const name = String(params.name ?? "");
@@ -415,6 +416,47 @@ test("a Gmail tool failure renders the signed-out state with a short error inste
     assert.match(home, /unavailable|failed|error/i);
     assert.doesNotMatch(home, /Welcome to Gmail/);
     assert.equal(home.includes(GMAIL_TOKEN), false);
+  } finally {
+    if (web) await web.stop();
+    await gmail.stop();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("Gmail error pages never reflect the request id or raw upstream error details", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-gmail-redact-"));
+  const vaultDir = join(dir, "vault");
+  const secretDetail = "refresh_token=super-secret-refresh-value client_secret=super-secret-client-value";
+  const gmail = await startFakeGmailMcpServer({ failTools: true, toolError: `Gmail API unavailable: ${secretDetail}` });
+  let web: WebSample | null = null;
+  try {
+    await seedGmailTokens(vaultDir);
+    web = await startWebSample(vaultDir, {
+      GMAIL_CLIENT_ID: "test-google-client-id",
+      GMAIL_CLIENT_SECRET: "test-google-client-secret",
+      GMAIL_MCP_URL: `${gmail.baseUrl}/mcp`,
+    });
+
+    const home = await (await fetch(`${web.baseUrl}/`)).text();
+    assert.equal(home.includes("super-secret-refresh-value"), false);
+    assert.equal(home.includes("refresh_token"), false);
+    assert.equal(home.includes("super-secret-client-value"), false);
+    assert.match(home, /Gmail is unavailable/i);
+
+    const injectedId = encodeURIComponent("<script>alert(1)</script>");
+    const injected = await fetch(`${web.baseUrl}/mail/${injectedId}`);
+    assert.equal(injected.status, 404);
+    const injectedBody = await injected.text();
+    assert.equal(injectedBody.includes("<script>alert(1)</script>"), false);
+    assert.equal(injectedBody.includes("alert(1)"), false);
+    assert.equal(injectedBody.includes("super-secret-refresh-value"), false);
+
+    const failed = await fetch(`${web.baseUrl}/mail/msg-1`);
+    assert.equal(failed.status, 502);
+    const failedBody = await failed.text();
+    assert.equal(failedBody.includes("super-secret-refresh-value"), false);
+    assert.equal(failedBody.includes("refresh_token"), false);
+    assert.match(failedBody, /Gmail is unavailable/i);
   } finally {
     if (web) await web.stop();
     await gmail.stop();

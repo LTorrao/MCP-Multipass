@@ -30,11 +30,12 @@ cd scripts/standalone-web-sample
 npm run smoke
 ```
 
-`smoke.mjs` starts the staged `dist/web-sample/WebSample.exe` with `--no-open` on `SMOKE_PORT` (default `8792`) and `SMOKE_MCP_PORT` (default `8793`) with a temp vault, then checks `/health`, the home page (3 posts from the auto-spawned bundled MCP server), `/posts/connect-anything`, `/integrations`, the embedded `/styles.css` and `/app.js`, and that the bundled MCP server stops when the exe exits.
+`smoke.mjs` starts the staged `dist/web-sample/WebSample.exe` with `--no-open` on `SMOKE_PORT` (default `8792`) and `SMOKE_MCP_PORT` (default `8793`) with a temp vault. It checks the default run (no bundled server starts, `/api/profiles` offers `github,notion,huggingface`, home renders the top 30 Hugging Face papers over MCP or a graceful unavailable notice, `/integrations`, embedded `/styles.css` and `/app.js`), then relaunches with `WEB_SAMPLE_START_LOCAL_SERVERS=1` to check the bundled MCP server auto-starts, the offline posts and `/posts/connect-anything` render, and the bundled server stops when the exe exits.
 
 ## Runtime behavior of the packaged exe
 
 - Serves the blog on `http://127.0.0.1:8800`; if the port was not set explicitly and is taken, tries the next 9 ports.
 - Opens the default browser automatically (`cmd /c start` on Windows). `--no-open` or `WEB_SAMPLE_NO_OPEN=1` suppresses it; `--open` forces it in a source run.
-- Auto-starts `McpServer/mcp-server.exe` next to the exe when nothing is listening on the local MCP port (`8786` by default, `LOCAL_MCP_PORT`/`LOCAL_MCP_URL` still honored) and stops it on exit.
-- Reads no `.env.local` (there is none in the package); set `PORT`, `HOST`, `LOCAL_MCP_URL`, `LOCAL_MCP_PORT`, `WEB_SAMPLE_VAULT_DIR` in the environment to override.
+- Starts **no local MCP server** by default: the home page loads the top 30 Hugging Face papers over MCP from `https://huggingface.co/mcp` (`HF_MCP_URL` overrides the endpoint; `HF_TOKEN` in the environment raises the anonymous rate limits).
+- With `WEB_SAMPLE_START_LOCAL_SERVERS=1`, auto-starts `McpServer/mcp-server.exe` next to the exe when nothing is listening on the local MCP port (`8786` by default, `LOCAL_MCP_PORT`/`LOCAL_MCP_URL` still honored) and stops it on exit.
+- Reads no `.env.local` (there is none in the package); set `PORT`, `HOST`, `LOCAL_MCP_URL`, `LOCAL_MCP_PORT`, `WEB_SAMPLE_VAULT_DIR`, `WEB_SAMPLE_START_LOCAL_SERVERS`, `HF_MCP_URL`, `HF_TOKEN` in the environment to override.

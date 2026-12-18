@@ -33,6 +33,12 @@ public partial class MainWindow : Window
         StatusText.Text = "Ready — tasks are saved locally";
     }
 
+    protected override void OnClosed(EventArgs e)
+    {
+        _sync.Dispose();
+        base.OnClosed(e);
+    }
+
     private void RefreshTasks()
     {
         var rows = _store.Tasks

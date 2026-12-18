@@ -21,19 +21,21 @@ A desktop todo-list app (WPF, .NET 9) that feels like a normal local task manage
 
 ## Run
 
-Terminal 1 — start the deterministic local custom MCP server from the repository root (it exposes `tasks_list`, `tasks_create`, `tasks_update`, `tasks_delete`):
-
-```bash
-node examples/custom-mcp-server/src/server.ts
-```
-
-Terminal 2 — run the app from the repository root:
+From the repository root, one command:
 
 ```bash
 dotnet run --project examples/dotnet-wpf-todo
 ```
 
-Use the app offline without Terminal 1; connect and sync only when you want to exchange tasks with a server. To use a different port, set `MCP_PORT` (or `PORT`) for the server and enter the matching URL in the Integrations panel.
+When **Connect** targets the default local URL (`http://127.0.0.1:8786/mcp`) and nothing is listening there, the app auto-starts the bundled local custom MCP server (`node examples/custom-mcp-server/src/server.ts`) as a child process, waits for readiness, and stops it on app exit. An already-running server on that URL is reused; non-default URLs are never auto-spawned. If Node.js is missing, the connection state shows a clear message instead of crashing.
+
+Optional: run the deterministic local custom MCP server yourself in a separate terminal (it exposes `tasks_list`, `tasks_create`, `tasks_update`, `tasks_delete`) — for example to use a different port:
+
+```bash
+node examples/custom-mcp-server/src/server.ts
+```
+
+Then enter the matching URL in the Integrations panel. Use the app offline without connecting; connect and sync only when you want to exchange tasks with a server.
 
 ## Build and tests
 
@@ -42,7 +44,7 @@ dotnet build examples/dotnet-wpf-todo
 dotnet run --project examples/dotnet-wpf-todo/McpMultipass.WpfTodo.Tests/McpMultipass.WpfTodo.Tests.csproj
 ```
 
-The test project runs offline and deterministically: it spawns `examples/custom-mcp-server/src/server.ts` on a free loopback port, uses a temporary task store and vault directory, and verifies local persistence, offline behavior, connection/tool listing, and push/pull/delete sync. Test scratch lives in the system temp directory.
+The test project runs offline and deterministically: it spawns `examples/custom-mcp-server/src/server.ts` on a free loopback port, uses a temporary task store and vault directory, and verifies local persistence, offline behavior, connection/tool listing, push/pull/delete sync, auto-start with cleanup, and reuse of an existing server. Test scratch lives in the system temp directory.
 
 ## Project layout
 
@@ -51,5 +53,6 @@ The test project runs offline and deterministically: it spawns `examples/custom-
 | `TodoTask.cs` | Task model (local id, remote id, title, notes, done, dirty flag). |
 | `TaskStore.cs` | Non-UI local store with JSON persistence and pending-change tracking. |
 | `TaskSyncService.cs` | Non-UI sync engine built on the C# SDK (`Multipass`, `TokenVault`). |
+| `LocalMcpServer.cs` | Auto-starts/reuses the bundled local custom MCP server for the default URL. |
 | `MainWindow.xaml` / `.xaml.cs` | Todo window, Integrations panel, and status bar. |
 | `McpMultipass.WpfTodo.Tests/` | Offline console test runner (no test framework dependency). |

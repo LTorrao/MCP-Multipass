@@ -49,20 +49,25 @@ export interface SpawnedServer {
   baseUrl: string;
   stop: () => Promise<void>;
   stderr: () => string;
+  stdout: () => string;
 }
 
 export async function startSpawnedServer(
   scriptPath: string,
   env: Record<string, string> = {},
 ): Promise<SpawnedServer> {
-  const port = await freePort();
+  const port = env.PORT !== undefined ? Number(env.PORT) : await freePort();
   const child = spawn(process.execPath, [scriptPath], {
     env: { ...process.env, PORT: String(port), ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let stderrText = "";
+  let stdoutText = "";
   child.stderr.on("data", (chunk) => {
     stderrText += String(chunk);
+  });
+  child.stdout.on("data", (chunk) => {
+    stdoutText += String(chunk);
   });
   const baseUrl = `http://127.0.0.1:${port}`;
   try {
@@ -74,6 +79,7 @@ export async function startSpawnedServer(
   return {
     baseUrl,
     stderr: () => stderrText,
+    stdout: () => stdoutText,
     stop: async () => {
       await stopChild(child);
     },

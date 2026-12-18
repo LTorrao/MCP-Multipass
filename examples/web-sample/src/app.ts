@@ -19,6 +19,7 @@ import {
   renderPostPage,
   submitFeedback,
 } from "./blog.ts";
+import { resolveLocalMcpUrl } from "./local-mcp.ts";
 
 export interface WebSampleOptions {
   env?: Record<string, string | undefined>;
@@ -418,7 +419,7 @@ export class WebSampleApp {
   }
 
   _profilesPayload(): Record<string, unknown> {
-    const localUrl = this.env.LOCAL_MCP_URL ?? "http://127.0.0.1:8786/mcp";
+    const localUrl = resolveLocalMcpUrl(this.env);
     const githubConfigured = Boolean(this.env.GITHUB_CLIENT_ID && this.env.GITHUB_CLIENT_SECRET);
     return {
       aiInvolved: false,

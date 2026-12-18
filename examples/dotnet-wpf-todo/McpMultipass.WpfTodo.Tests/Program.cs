@@ -120,9 +120,9 @@ internal sealed class NodeServer : IAsyncDisposable
         BaseUrl = baseUrl;
     }
 
-    public static async Task<NodeServer> StartAsync(string repoRoot)
+    public static async Task<NodeServer> StartAsync(string repoRoot, int? requestedPort = null)
     {
-        var port = TestEnvironment.FreePort();
+        var port = requestedPort ?? TestEnvironment.FreePort();
         var scriptPath = System.IO.Path.Combine(repoRoot, "examples", "custom-mcp-server", "src", "server.ts");
         var info = new ProcessStartInfo("node")
         {
@@ -211,6 +211,8 @@ internal static class Program
             ("Connect lists tasks tools from the custom MCP server", TestConnectListsToolsAsync),
             ("Sync pushes creates, edits, and deletes to the server", TestSyncPushAsync),
             ("Sync pulls remote tasks and removals into local stores", TestSyncPullAsync),
+            ("Auto-starts the bundled local MCP server for the default URL and cleans it up", TestAutoStartAsync),
+            ("Reuses an already-running local MCP server for the default URL", TestReuseExistingServerAsync),
         };
 
         var passed = 0;
@@ -366,6 +368,90 @@ internal static class Program
         Check.Equal(1, storeB.Tasks.Count, "Peer lost the deleted task");
         await serviceA.DisconnectAsync();
         await serviceB.DisconnectAsync();
+    }
+
+    private static async Task WaitForPortClosedAsync(int port, int timeoutMs = 5000)
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (DateTime.UtcNow < deadline)
+        {
+            try
+            {
+                using var client = new TcpClient();
+                var connect = client.ConnectAsync(IPAddress.Loopback, port);
+                var completed = await Task.WhenAny(connect, Task.Delay(250));
+                if (completed != connect)
+                {
+                    return;
+                }
+                await connect;
+            }
+            catch
+            {
+                return;
+            }
+            await Task.Delay(100);
+        }
+        throw new Exception($"Port {port} is still listening after the app released its local server");
+    }
+
+    private static async Task TestAutoStartAsync()
+    {
+        using var temp = new TempDirectory();
+        var port = TestEnvironment.FreePort();
+        var url = $"http://127.0.0.1:{port}/mcp";
+        var store = new TaskStore(Path.Combine(temp.Path, "tasks.json"));
+        var service = new TaskSyncService(store, Path.Combine(temp.Path, "vault"), url);
+        try
+        {
+            await service.ConnectAsync(url);
+            Check.True(service.AutoStartedLocalServer, "Service should own the auto-started server");
+            Check.Equal(url, service.ServerUrl, "Default URL recorded");
+
+            var tools = await service.ListToolsAsync();
+            Check.True(tools.Any(tool => tool.Name == "tasks_list"), "Auto-started server exposes tasks_list");
+
+            store.Add("Auto-start task", "spawned local server");
+            var sync = await service.SyncAsync();
+            Check.Equal(1, sync.Pushed, "Sync pushed task to auto-started server");
+
+            service.Dispose();
+            await WaitForPortClosedAsync(port);
+        }
+        finally
+        {
+            service.Dispose();
+        }
+    }
+
+    private static async Task TestReuseExistingServerAsync()
+    {
+        var repoRoot = TestEnvironment.FindRepoRoot();
+        var port = TestEnvironment.FreePort();
+        await using var server = await NodeServer.StartAsync(repoRoot, port);
+        using var temp = new TempDirectory();
+        var url = $"{server.BaseUrl}/mcp";
+        var store = new TaskStore(Path.Combine(temp.Path, "tasks.json"));
+        var service = new TaskSyncService(store, Path.Combine(temp.Path, "vault"), url);
+        try
+        {
+            await service.ConnectAsync(url);
+            Check.True(!service.AutoStartedLocalServer, "Existing server must be reused, not spawned");
+            Check.Equal(url, service.ServerUrl, "Server URL recorded");
+
+            store.Add("Reuse task", "existing server");
+            var sync = await service.SyncAsync();
+            Check.Equal(1, sync.Pushed, "Sync pushed task to existing server");
+
+            service.Dispose();
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+            using var response = await http.GetAsync($"{server.BaseUrl}/health");
+            Check.True(response.IsSuccessStatusCode, "Existing server must stay alive after app exit");
+        }
+        finally
+        {
+            service.Dispose();
+        }
     }
 
     private static async Task TestSyncPullAsync()

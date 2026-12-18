@@ -2,6 +2,8 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { createWebSampleApp } from "./app.ts";
+import { ensureLocalMcpServer } from "./local-mcp.ts";
+import type { ManagedLocalMcpServer } from "./local-mcp.ts";
 
 const ENV_FILE_PATH = fileURLToPath(new URL("../.env.local", import.meta.url));
 
@@ -48,6 +50,16 @@ async function main(): Promise<void> {
     callbackUrl: env.WEB_SAMPLE_CALLBACK_URL,
   });
 
+  let localServer: ManagedLocalMcpServer | null = null;
+  try {
+    localServer = await ensureLocalMcpServer(env);
+  } catch (error) {
+    console.error(
+      "Failed to auto-start the local custom MCP server:",
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+
   const server = createServer((req, res) => {
     app.handle(req, res).catch((error) => {
       console.error("Unhandled request error:", error);
@@ -66,13 +78,20 @@ async function main(): Promise<void> {
     console.log(`MCP Multipass web sample listening on http://${host}:${actualPort}`);
   });
 
-  function shutdown(): void {
+  let shuttingDown = false;
+  async function shutdown(): Promise<void> {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    if (localServer) await localServer.stop();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 2000).unref();
   }
 
-  process.on("SIGTERM", shutdown);
-  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", () => void shutdown());
+  process.on("SIGINT", () => void shutdown());
+  process.on("exit", () => {
+    if (localServer) void localServer.stop();
+  });
 }
 
 main().catch((error) => {

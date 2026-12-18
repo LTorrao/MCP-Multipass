@@ -4,26 +4,31 @@ A conventional blog website plus a tiny zero-dependency Node HTTP server (Node 2
 
 ## Run locally
 
-From the repository root (Node 24, no npm install required):
+From the repository root (Node 24, no npm install required), one command:
 
 ```bash
-# 1. Start the deterministic local custom MCP server (no auth)
-PORT=8786 node examples/custom-mcp-server/src/server.ts
-
-# 2. Optional: start the local OAuth test fixture and an auth-gated MCP server
-PORT=8787 node tests/fixtures/oauth-test-server/src/server.ts
-# (the smoke script starts its own in-process auth-gated MCP server)
-
-# 3. Start the web sample
 node examples/web-sample/src/server.ts
 # open http://127.0.0.1:8800
+```
+
+When `LOCAL_MCP_URL` is unset or points at the default `http://127.0.0.1:8786/mcp` and nothing is listening there, the web server auto-starts the bundled local custom MCP server (`examples/custom-mcp-server/src/server.ts`) on that port as a child process, waits for it to be ready, and stops it when the web server exits. If a server is already listening, the web sample reuses it; non-default URLs are never auto-spawned.
+
+Optional: run the local custom MCP server yourself (or on a different port) when you want a separate terminal:
+
+```bash
+# Manual local custom MCP server (no auth)
+PORT=8786 node examples/custom-mcp-server/src/server.ts
+
+# Optional: local OAuth test fixture and an auth-gated MCP server
+PORT=8787 node tests/fixtures/oauth-test-server/src/server.ts
+# (the smoke script starts its own in-process auth-gated MCP server)
 ```
 
 Environment variables are read from the process environment and `examples/web-sample/.env.local` (process env wins). Create `examples/web-sample/.env.local` locally for secrets; never commit it.
 
 - `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`: GitHub OAuth App credentials for the pre-registered GitHub MCP path. Create a GitHub OAuth App with a loopback callback (`http://127.0.0.1:<port>/callback`); the SDK uses an ephemeral loopback port by default, or set `WEB_SAMPLE_CALLBACK_URL` to a fixed one.
 - Notion uses dynamic client registration discovered from the Notion MCP server; no credentials are configured in code.
-- `PORT` (default `8800`), `HOST` (default `127.0.0.1`), `LOCAL_MCP_URL` (default `http://127.0.0.1:8786/mcp`), `WEB_SAMPLE_VAULT_DIR`, `WEB_SAMPLE_CALLBACK_URL`.
+- `PORT` (default `8800`), `HOST` (default `127.0.0.1`), `LOCAL_MCP_URL` (default `http://127.0.0.1:8786/mcp`), `LOCAL_MCP_PORT` (optional override for the default local server port used when `LOCAL_MCP_URL` is unset), `WEB_SAMPLE_VAULT_DIR`, `WEB_SAMPLE_CALLBACK_URL`.
 - Notion CMS sync: `NOTION_POSTS_TOOL` (optional database query/search tool name from the connected Notion tools list) and `NOTION_POSTS_ARGUMENTS` (optional JSON object of arguments). If unset, the adapter looks for a connected Notion tool whose name/description queries a database; otherwise the blog falls back to the local server.
 - GitHub feedback: `GITHUB_ISSUE_TOOL` (optional issue-creation tool name from the connected GitHub tools list), `GITHUB_ISSUE_ARGUMENTS` (optional JSON object merged into the call), and `GITHUB_REPO` (`owner/repo`, used when the tool schema asks for owner/repo). If `GITHUB_ISSUE_TOOL` is unset, the adapter picks a connected tool whose name/description creates issues.
 
@@ -33,7 +38,7 @@ The token vault defaults to `~/.mcp-multipass/web-sample/` (`vault.key` + encryp
 
 | Route | Behavior |
 |---|---|
-| `/` | Server-rendered home page listing posts (title, date, summary) newest first. Default source is the local custom MCP server's `posts_list`; the app auto-connects `LOCAL_MCP_URL` when needed so the blog works offline. |
+| `/` | Server-rendered home page listing posts (title, date, summary) newest first. Default source is the local custom MCP server's `posts_list`; the app auto-starts the bundled server for the default URL and auto-connects `LOCAL_MCP_URL` when needed so the blog works offline. |
 | `/posts/:id` | Post page rendering the markdown body from `posts_get` (or the Notion page record). Safe minimal markdown: headings, paragraphs, bold/italic, links; raw HTML is escaped. |
 | `/feedback` | Reader feedback form. With a connected GitHub connection, `POST /feedback` files a GitHub issue through the connected GitHub tool. Without GitHub, the page explains how to connect the GitHub preset under Integrations. |
 | `/integrations` | The MCP Multipass demo panel: connect by URL, GitHub/Notion presets, connection and token status (stored/refreshable), tools list, and a small tool-call form. Existing `/api/...` endpoints remain available. |

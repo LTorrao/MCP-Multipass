@@ -26,7 +26,7 @@ public sealed class SyncResult
 /// Non-UI sync engine: connects through the MCP Multipass C# SDK and synchronizes
 /// tasks with an MCP server exposing the tasks_* tools.
 /// </summary>
-public sealed class TaskSyncService
+public sealed class TaskSyncService : IDisposable
 {
     private sealed class RemoteTask
     {
@@ -54,10 +54,12 @@ public sealed class TaskSyncService
     private readonly TaskStore _store;
     private readonly string _vaultDirectory;
     private readonly Multipass _multipass;
+    private readonly LocalMcpServer _localServer;
     private string? _connectionId;
 
     public string? ServerUrl { get; private set; }
     public bool IsConnected => _connectionId is not null;
+    public bool AutoStartedLocalServer => _localServer.OwnsProcess;
 
     public static string DefaultVaultDirectory()
     {
@@ -65,10 +67,11 @@ public sealed class TaskSyncService
         return Path.Combine(root, "McpMultipass.WpfTodo", "vault");
     }
 
-    public TaskSyncService(TaskStore store, string? vaultDirectory = null)
+    public TaskSyncService(TaskStore store, string? vaultDirectory = null, string? defaultServerUrl = null)
     {
         _store = store;
         _vaultDirectory = vaultDirectory ?? DefaultVaultDirectory();
+        _localServer = new LocalMcpServer(defaultServerUrl);
         var vault = new TokenVault(new TokenVaultOptions
         {
             KeyFilePath = Path.Combine(_vaultDirectory, "vault.key"),
@@ -88,6 +91,10 @@ public sealed class TaskSyncService
             (parsed.Scheme != Uri.UriSchemeHttp && parsed.Scheme != Uri.UriSchemeHttps))
         {
             throw new SyncException($"Invalid MCP server URL: {serverUrl}");
+        }
+        if (_localServer.MatchesDefault(url))
+        {
+            await _localServer.EnsureStartedAsync();
         }
         try
         {
@@ -120,6 +127,11 @@ public sealed class TaskSyncService
             // Best effort browser launch; callers can supply their own authorize hook.
         }
         return Task.CompletedTask;
+    }
+
+    public void Dispose()
+    {
+        _localServer.Dispose();
     }
 
     public async Task DisconnectAsync()

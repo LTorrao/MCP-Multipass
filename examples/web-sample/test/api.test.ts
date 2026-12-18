@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { connect } from "node:net";
 import { TokenVault } from "../../../packages/token-vault/src/index.ts";
 import {
   customServerPath,
+  freePort,
   oauthFixturePath,
   startAuthGatedMcpServer,
   startSpawnedServer,
@@ -16,6 +18,32 @@ import {
 interface WebSample {
   baseUrl: string;
   stop: () => Promise<void>;
+  stdout: () => string;
+}
+
+async function isListening(port: number): Promise<boolean> {
+  return await new Promise((resolve) => {
+    const socket = connect({ host: "127.0.0.1", port });
+    let settled = false;
+    const finish = (value: boolean): void => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolve(value);
+    };
+    socket.setTimeout(500, () => finish(false));
+    socket.once("connect", () => finish(true));
+    socket.once("error", () => finish(false));
+  });
+}
+
+async function waitForPortClosed(port: number, timeoutMs = 5000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (!(await isListening(port))) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`Port ${port} is still listening after the web server stopped`);
 }
 
 async function startWebSample(vaultDir: string, env: Record<string, string> = {}): Promise<WebSample> {
@@ -74,6 +102,72 @@ async function waitForAttempt(baseUrl: string, attemptId: string): Promise<any> 
   }
   throw new Error("Timed out waiting for authorization attempt");
 }
+
+test("web sample auto-starts the bundled local MCP server for the default URL and stops it on exit", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-autostart-"));
+  const port = await freePort();
+  let web: WebSample | null = null;
+  try {
+    web = await startWebSample(join(dir, "vault"), {
+      LOCAL_MCP_PORT: String(port),
+      LOCAL_MCP_URL: "",
+    });
+
+    const homeResponse = await fetch(`${web.baseUrl}/`);
+    assert.equal(homeResponse.status, 200);
+    const home = await homeResponse.text();
+    assert.match(home, /Connect anything, authorize anywhere/);
+    assert.match(home, /A blog without a backend/);
+    assert.match(web.stdout(), /Auto-started local custom MCP server/);
+
+    const postsResponse = await fetch(`${web.baseUrl}/api/posts`);
+    assert.equal(postsResponse.status, 200);
+    const listing = (await postsResponse.json()) as any;
+    assert.equal(listing.source, "local");
+    assert.ok((listing.posts as any[]).length > 0);
+
+    await web.stop();
+    web = null;
+    await waitForPortClosed(port);
+  } finally {
+    if (web) await web.stop();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("web sample reuses an already-running local MCP server instead of spawning another", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-reuse-"));
+  const port = await freePort();
+  const existing = await startSpawnedServer(customServerPath, {
+    PORT: String(port),
+    MCP_PORT: String(port),
+  });
+  let web: WebSample | null = null;
+  try {
+    web = await startWebSample(join(dir, "vault"), {
+      LOCAL_MCP_PORT: String(port),
+      LOCAL_MCP_URL: "",
+    });
+
+    const homeResponse = await fetch(`${web.baseUrl}/`);
+    assert.equal(homeResponse.status, 200);
+    const home = await homeResponse.text();
+    assert.match(home, /Connect anything, authorize anywhere/);
+    assert.doesNotMatch(web.stdout(), /Auto-started local custom MCP server/);
+
+    await web.stop();
+    web = null;
+
+    const healthResponse = await fetch(`${existing.baseUrl}/health`);
+    assert.equal(healthResponse.status, 200);
+    const health = (await healthResponse.json()) as any;
+    assert.equal(health.service, "custom-mcp-server");
+  } finally {
+    if (web) await web.stop();
+    await existing.stop();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 test("web sample connects to a generic no-auth MCP server by URL, lists tools, and calls a tool", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-noauth-"));

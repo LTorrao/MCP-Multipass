@@ -1,6 +1,7 @@
 import type { McpCallResult, McpTool } from "../../../packages/mcp-client/src/index.ts";
 import type { Multipass } from "../../../packages/sdk-js/src/index.ts";
 import { escapeHtml, renderMarkdown } from "./markdown.ts";
+import { resolveLocalMcpUrl } from "./local-mcp.ts";
 
 export interface PostSummary {
   id: string;
@@ -34,7 +35,7 @@ export class FeedbackNotConnectedError extends Error {
 }
 
 function localUrl(host: BlogHost): string {
-  return host.env.LOCAL_MCP_URL ?? "http://127.0.0.1:8786/mcp";
+  return resolveLocalMcpUrl(host.env);
 }
 
 function resultText(result: McpCallResult): string {

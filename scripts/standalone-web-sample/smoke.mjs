@@ -138,7 +138,7 @@ async function main() {
 
     const profiles = await (await fetch(`${baseUrl}/api/profiles`)).json();
     const ids = (profiles.profiles ?? []).map((profile) => profile.id).join(",");
-    assert(ids === "github,notion,huggingface", `Unexpected default profiles: ${ids}`);
+    assert(ids === "github,notion,huggingface,bluesky,stackoverflow", `Unexpected default profiles: ${ids}`);
 
     const integrations = await fetch(`${baseUrl}/integrations`);
     assert(integrations.status === 200, `GET /integrations returned ${integrations.status}`);

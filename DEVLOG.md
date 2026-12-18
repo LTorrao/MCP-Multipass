@@ -79,3 +79,9 @@ Out of sprint scope: React/Vue/Angular components, hosted service registry, full
 - New Stack Overflow box: 10 most recently active posts from the official hosted server (`so_search`, schema-aware arguments), stable connection id `stackoverflow`, sign-in/sign-out from the page.
 - SDK: `Multipass.connect` in `packages/sdk-js` now synthesizes RFC 9728 protected-resource metadata and RFC 8414 authorization-server metadata from the resource URL origin when a server publishes no well-known metadata (the Stack Overflow pattern). Covered RED->GREEN by `packages/sdk-js/test/sdk-fallback.test.ts`; strict discovery primitives in `packages/discovery` are unchanged.
 - Verification: web suite 33/33 (service-grid tests 5/5), SDK suite 5/5 (incl. fallback), repo run-all suites (unit, integration, conformance, security, interop) all green, web smoke PASS.
+
+### Service grid: Bluesky trends box in a 4x1 row
+
+- Telegram replaced by Bluesky: the home page shows the top 10 trending topics from the public hosted bluesky-mcp-server (`https://bluesky.caseyjhand.com/mcp`, tool `bsky_get_trending {limit:10}`), read anonymously like Hugging Face, so no sign-in is needed. `BLUESKY_MCP_URL` overrides the endpoint; connection id `bluesky`.
+- The four service boxes (Hugging Face papers, GitHub repositories, Bluesky trends, Stack Overflow posts) now sit in a single 4x1 row (4 columns, 2 columns under 1100px, 1 under 640px); the Telegram tint became the Bluesky blue.
+- `src/telegram.ts` removed; tests updated (service-grid 4/4, web suite 32/32) with `BLUESKY_MCP_URL` pinned to an unreachable local URL in the other suites for offline determinism.

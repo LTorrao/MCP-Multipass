@@ -49,7 +49,7 @@ import {
   resolveHuggingFaceMcpUrl,
 } from "./huggingface.ts";
 import { loadGithubHomeState, GITHUB_CONNECTION_ID } from "./github.ts";
-import { loadTelegramHomeState, resolveTelegramMcpUrl, TELEGRAM_CONNECTION_ID } from "./telegram.ts";
+import { loadBlueskyHomeState, resolveBlueskyMcpUrl, BLUESKY_CONNECTION_ID } from "./bluesky.ts";
 import {
   loadStackOverflowHomeState,
   resolveStackOverflowMcpUrl,
@@ -255,9 +255,9 @@ export class WebSampleApp {
         const listing = await loadBlogPosts(this);
         const papers = localEnabled ? null : await loadHuggingFacePapers(this);
         const github = await loadGithubHomeState(this);
-        const telegram = await loadTelegramHomeState(this);
+        const bluesky = await loadBlueskyHomeState(this);
         const stackOverflow = await loadStackOverflowHomeState(this);
-        htmlResponse(res, 200, renderHomePage(listing, gmail, mastodon, papers, github, telegram, stackOverflow));
+        htmlResponse(res, 200, renderHomePage(listing, gmail, mastodon, papers, github, bluesky, stackOverflow));
         return;
       }
 
@@ -610,10 +610,10 @@ export class WebSampleApp {
         configured: true,
       },
       {
-        id: TELEGRAM_CONNECTION_ID,
-        label: "Telegram",
+        id: BLUESKY_CONNECTION_ID,
+        label: "Bluesky",
         kind: "profile",
-        profile: TELEGRAM_CONNECTION_ID,
+        profile: BLUESKY_CONNECTION_ID,
         configured: true,
       },
       {
@@ -688,11 +688,11 @@ export class WebSampleApp {
             id: HUGGINGFACE_CONNECTION_ID,
             name: "Hugging Face",
           }
-        : profile === TELEGRAM_CONNECTION_ID
+        : profile === BLUESKY_CONNECTION_ID
           ? {
-              url: resolveTelegramMcpUrl(this.env),
-              id: TELEGRAM_CONNECTION_ID,
-              name: "Telegram",
+              url: resolveBlueskyMcpUrl(this.env),
+              id: BLUESKY_CONNECTION_ID,
+              name: "Bluesky",
             }
           : profile === STACKOVERFLOW_CONNECTION_ID
             ? {
@@ -713,8 +713,6 @@ export class WebSampleApp {
     } else if (profile === "github") {
       // Use a stable connection id so stored tokens reconnect silently on the home page.
       options.connectionId = GITHUB_CONNECTION_ID;
-    } else if (profile === TELEGRAM_CONNECTION_ID) {
-      options.connectionId = TELEGRAM_CONNECTION_ID;
     } else if (profile === STACKOVERFLOW_CONNECTION_ID) {
       options.connectionId = STACKOVERFLOW_CONNECTION_ID;
     }

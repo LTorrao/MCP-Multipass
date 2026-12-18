@@ -5,7 +5,7 @@ import { escapeHtml, renderMarkdown } from "./markdown.ts";
 import { hasExplicitLocalMcpUrl, isLocalServersEnabled, resolveLocalMcpUrl } from "./local-mcp.ts";
 import type { HuggingFaceHomeState } from "./huggingface.ts";
 import type { RepositorySummary } from "./github.ts";
-import type { TelegramChatSummary } from "./telegram.ts";
+import type { BlueskyTrendSummary } from "./bluesky.ts";
 import type { StackOverflowPostSummary } from "./stackoverflow.ts";
 
 export interface PostSummary {
@@ -78,10 +78,9 @@ export interface GithubHomeState {
   error?: string;
 }
 
-export interface TelegramHomeState {
+export interface BlueskyHomeState {
   configured: boolean;
-  connected: boolean;
-  chats: TelegramChatSummary[];
+  trends: BlueskyTrendSummary[];
   error?: string;
 }
 
@@ -588,43 +587,27 @@ export function renderGithubHomeSection(github: GithubHomeState): string {
       </section>`;
 }
 
-export function renderTelegramHomeSection(telegram: TelegramHomeState): string {
+export function renderBlueskyHomeSection(bluesky: BlueskyHomeState): string {
   const items =
-    !telegram.connected || telegram.chats.length === 0
+    bluesky.trends.length === 0
       ? ""
-      : `\n        <ul class="chat-list">${telegram.chats
-          .map((chat) => {
-            const when = chat.lastMessageAt ? new Date(chat.lastMessageAt).toISOString().slice(0, 16).replace("T", " ") : "";
-            const meta = [when, chat.lastMessage].filter((part) => part.length > 0).join(" · ");
-            return `\n          <li class="chat-item">
-            <h3 class="chat-name">${escapeHtml(chat.title)}</h3>
-            ${meta ? `<p class="chat-meta">${escapeHtml(meta)}</p>` : ""}
+      : `\n        <ul class="trend-list">${bluesky.trends
+          .map((trend) => {
+            const title = trend.link
+              ? `<a href="${escapeHtml(trend.link)}" target="_blank" rel="noopener noreferrer">${escapeHtml(trend.title)}</a>`
+              : escapeHtml(trend.title);
+            return `\n          <li class="trend-item">
+            <h3 class="trend-name">${title}</h3>
+            ${trend.postCount !== null ? `<p class="trend-meta">${trend.postCount} posts</p>` : ""}
           </li>`;
           })
           .join("")}
         </ul>`;
-  if (!telegram.configured) {
-    return `<section class="telegram-section" id="telegram-section" aria-label="Telegram chats">
-        <h2>Your recent Telegram chats</h2>
-        <p class="hint">Telegram sign-in is not configured on this server.</p>
-      </section>`;
-  }
-  if (!telegram.connected) {
-    const error = telegram.error
-      ? `\n        <p class="notice">Telegram chats are unavailable (${escapeHtml(telegram.error)}).</p>`
-      : "";
-    return `<section class="telegram-section" id="telegram-section" aria-label="Telegram chats">
-        <h2>Your recent Telegram chats</h2>
-        <button id="telegram-signin" type="button">Sign in with Telegram</button>
-        <p id="telegram-status" class="message" aria-live="polite"></p>${error}
-      </section>`;
-  }
-  return `<section class="telegram-section" id="telegram-section" aria-label="Telegram chats">
-        <h2>Your recent Telegram chats</h2>
-        <div class="mastodon-actions">
-          <button id="telegram-signout" type="button">Sign out</button>
-        </div>
-        <p id="telegram-status" class="message" aria-live="polite"></p>${items}
+  const error = bluesky.error
+    ? `\n        <p class="notice">Bluesky trends are unavailable (${escapeHtml(bluesky.error)}).</p>`
+    : "";
+  return `<section class="bluesky-section" id="bluesky-section" aria-label="Bluesky trending topics">
+        <h2>Trending topics on Bluesky</h2>${error}${items}
       </section>`;
 }
 
@@ -679,7 +662,7 @@ export function renderHomePage(
   mastodon: MastodonHomeState | null = null,
   papers: HuggingFaceHomeState | null = null,
   github: GithubHomeState | null = null,
-  telegram: TelegramHomeState | null = null,
+  bluesky: BlueskyHomeState | null = null,
   stackOverflow: StackOverflowHomeState | null = null,
 ): string {
   const notice = listing.notice
@@ -698,20 +681,20 @@ export function renderHomePage(
           )
           .join("");
   const githubSection = github ? `\n      ${renderGithubHomeSection(github)}` : "";
-  const telegramSection = telegram ? `\n      ${renderTelegramHomeSection(telegram)}` : "";
+  const blueskySection = bluesky ? `\n      ${renderBlueskyHomeSection(bluesky)}` : "";
   const stackOverflowSection = stackOverflow ? `\n      ${renderStackOverflowHomeSection(stackOverflow)}` : "";
   const gmailSection = gmail ? `\n      ${renderGmailSignInSection(gmail)}` : "";
   const mastodonSection = mastodon ? `\n      ${renderMastodonHomeSection(mastodon)}` : "";
   const papersSection = papers ? `\n      ${renderHuggingFacePapersSection(papers)}` : "";
-  const serviceGrid = githubSection || papersSection || telegramSection || stackOverflowSection
-    ? `\n      <div class="service-grid">${papersSection}${githubSection}${telegramSection}${stackOverflowSection}
+  const serviceGrid = githubSection || papersSection || blueskySection || stackOverflowSection
+    ? `\n      <div class="service-grid">${papersSection}${githubSection}${blueskySection}${stackOverflowSection}
       </div>`
     : "";
   const showBlog = papers === null || listing.posts.length > 0 || listing.notice !== undefined || listing.source === "notion";
   if (!showBlog) {
     const body = `      <section class="blog-intro">
         <h1>Daily things over MCP</h1>
-        <p>This page is ordinary software loading live data over MCP from Hugging Face, GitHub, Telegram and Stack Overflow.</p>
+        <p>This page is ordinary software loading live data over MCP from Hugging Face, GitHub, Bluesky and Stack Overflow.</p>
       </section>${serviceGrid}`;
     return layout("Home", body, gmail !== null || mastodon !== null || github !== null);
   }

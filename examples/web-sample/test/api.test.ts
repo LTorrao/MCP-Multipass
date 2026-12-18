@@ -54,6 +54,7 @@ async function startWebSample(vaultDir: string, env: Record<string, string> = {}
     // during these tests; Mastodon has its own test file.
     MASTODON_MCP_URL: "https://mastodon.invalid/mcp",
     HF_MCP_URL: "http://127.0.0.1:9/mcp",
+    BLUESKY_MCP_URL: "http://127.0.0.1:9/mcp",
     ...env,
   });
 }

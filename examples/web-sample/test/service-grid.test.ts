@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { TokenVault } from "../../../packages/token-vault/src/index.ts";
 import { freePort, startSpawnedServer, webSampleServerPath } from "../scripts/fixtures.ts";
 
-const TELEGRAM_TOKEN = "telegram-test-access-token";
 const STACKOVERFLOW_TOKEN = "stackoverflow-test-access-token";
 
 interface WebSample {
@@ -41,7 +40,7 @@ function respond(res: ServerResponse, status: number, payload: Record<string, un
 }
 
 interface FakeMcpOptions {
-  /** MCP endpoint path. Stack Overflow serves MCP at the origin root, Telegram at /mcp. */
+  /** MCP endpoint path. Stack Overflow serves MCP at the origin root, Bluesky at /mcp. */
   path: string;
   /** WWW-Authenticate header returned on unauthenticated calls. */
   wwwAuthenticate: string;
@@ -49,7 +48,8 @@ interface FakeMcpOptions {
   wellKnownMetadata: boolean;
   tools: Array<{ name: string; inputSchema: Record<string, unknown> }>;
   onToolCall: (name: string, args: Record<string, unknown>) => Record<string, unknown>;
-  bearerToken: string;
+  /** When null, the fake serves tools anonymously (the hosted Bluesky server allows anonymous reads). */
+  bearerToken: string | null;
 }
 
 async function startFakeMcpServer(options: FakeMcpOptions): Promise<FakeMcpServer> {
@@ -88,7 +88,7 @@ async function startFakeMcpServer(options: FakeMcpOptions): Promise<FakeMcpServe
       typeof authorization === "string" && authorization.startsWith("Bearer ")
         ? authorization.slice("Bearer ".length)
         : "";
-    if (token !== options.bearerToken) {
+    if (options.bearerToken !== null && token !== options.bearerToken) {
       res.writeHead(401, { "content-type": "application/json", "www-authenticate": options.wwwAuthenticate });
       respond(res, 401, { error: "unauthorized" });
       return;
@@ -141,14 +141,16 @@ async function startFakeMcpServer(options: FakeMcpOptions): Promise<FakeMcpServe
   };
 }
 
-const TELEGRAM_CHATS = Array.from({ length: 12 }, (_, index) => {
+const BLUESKY_TRENDS = Array.from({ length: 12 }, (_, index) => {
   const number = String(index + 1).padStart(2, "0");
   return {
-    id: `chat-${number}`,
-    title: `Chat ${number}`,
-    // Descending recency: Chat 01 is the most recent.
-    lastMessage: `Last message in chat ${number}`,
-    lastMessageAt: `2026-12-18T10:${number}:00Z`,
+    topic: `trend-${number}`,
+    displayName: `Trend ${number}`,
+    description: `Description for trend ${number}`,
+    link: `https://bsky.app/feed/trend-${number}`,
+    // Descending volume: Trend 01 has the most posts.
+    postCount: 1000 - index,
+    status: "trending",
   };
 });
 
@@ -164,22 +166,22 @@ const STACKOVERFLOW_POSTS = Array.from({ length: 12 }, (_, index) => {
   };
 });
 
-async function startFakeTelegramServer(): Promise<FakeMcpServer & { seenChatsArgs: Record<string, unknown>[] }> {
+async function startFakeBlueskyServer(): Promise<FakeMcpServer & { seenTrendingArgs: Record<string, unknown>[] }> {
   const fake = await startFakeMcpServer({
     path: "/mcp",
-    wwwAuthenticate: `Bearer resource_metadata="PLACEHOLDER"`,
-    wellKnownMetadata: true,
-    bearerToken: TELEGRAM_TOKEN,
+    wwwAuthenticate: "Bearer",
+    wellKnownMetadata: false,
+    bearerToken: null,
     tools: [
       {
-        name: "telegram-list-chats",
-        description: "List chats",
-        inputSchema: { type: "object", properties: { limit: { type: "number" } } },
+        name: "bsky_get_trending",
+        description: "Fetch the current real-time trending topics on Bluesky",
+        inputSchema: { type: "object", properties: { limit: { type: "integer", default: 10 } } },
       },
     ],
-    onToolCall: (name, args) => (name === "telegram-list-chats" ? { chats: TELEGRAM_CHATS } : {}),
+    onToolCall: (name, args) => (name === "bsky_get_trending" ? { trends: BLUESKY_TRENDS } : {}),
   });
-  return { ...fake, seenChatsArgs: fake.seenToolArgs };
+  return { ...fake, seenTrendingArgs: fake.seenToolArgs };
 }
 
 async function startFakeStackOverflowServer(): Promise<FakeMcpServer & { seenSearchArgs: Record<string, unknown>[] }> {
@@ -236,14 +238,14 @@ async function seedTokens(vaultDir: string, connectionId: string, accessToken: s
   return vault;
 }
 
-test("home hero says Daily things over MCP and the four service boxes sit in a 2x2 grid", async () => {
-  const telegram = await startFakeTelegramServer();
+test("home hero says Daily things over MCP and the four service boxes sit in a 4x1 row", async () => {
+  const bluesky = await startFakeBlueskyServer();
   const stackoverflow = await startFakeStackOverflowServer();
   const vaultDir = await mkdtemp(join(tmpdir(), "web-sample-grid-"));
   let sample: WebSample | null = null;
   try {
     sample = await startWebSample(vaultDir, {
-      TELEGRAM_MCP_URL: `${telegram.baseUrl}/mcp`,
+      BLUESKY_MCP_URL: `${bluesky.baseUrl}/mcp`,
       STACKOVERFLOW_MCP_URL: `${stackoverflow.baseUrl}/`,
     });
     const response = await fetch(`${sample.baseUrl}/`);
@@ -252,64 +254,46 @@ test("home hero says Daily things over MCP and the four service boxes sit in a 2
     assert.match(html, /Daily things over MCP/);
     assert.match(
       html,
-      /This page is ordinary software loading live data over MCP from Hugging Face, GitHub, Telegram and Stack Overflow/,
+      /This page is ordinary software loading live data over MCP from Hugging Face, GitHub, Bluesky and Stack Overflow/,
     );
     assert.doesNotMatch(html, /Daily papers over MCP/);
     assert.match(html, /service-grid/);
     assert.match(html, /id="huggingface-section"/);
     assert.match(html, /id="github-section"/);
-    assert.match(html, /id="telegram-section"/);
+    assert.match(html, /id="bluesky-section"/);
     assert.match(html, /id="stackoverflow-section"/);
   } finally {
     await sample?.stop();
-    await telegram.stop();
+    await bluesky.stop();
     await stackoverflow.stop();
     await rm(vaultDir, { recursive: true, force: true });
   }
 });
 
-test("connected Telegram shows the 10 most recent chats with sign out", async () => {
-  const telegram = await startFakeTelegramServer();
-  const vaultDir = await mkdtemp(join(tmpdir(), "web-sample-telegram-"));
-  await seedTokens(vaultDir, "telegram", TELEGRAM_TOKEN);
+test("the Bluesky box shows the top 10 trending topics with no sign-in", async () => {
+  const bluesky = await startFakeBlueskyServer();
+  const vaultDir = await mkdtemp(join(tmpdir(), "web-sample-bluesky-"));
   let sample: WebSample | null = null;
   try {
-    sample = await startWebSample(vaultDir, { TELEGRAM_MCP_URL: `${telegram.baseUrl}/mcp` });
+    sample = await startWebSample(vaultDir, { BLUESKY_MCP_URL: `${bluesky.baseUrl}/mcp` });
     const response = await fetch(`${sample.baseUrl}/`);
     assert.equal(response.status, 200);
     const html = await response.text();
-    assert.match(html, /Your recent Telegram chats/);
-    // The listing is capped at 10 chats even when the server returns more.
-    const chatItems = [...html.matchAll(/chat-item/g)].length;
-    assert.equal(chatItems, 10);
-    assert.match(html, /Chat 01/);
-    assert.doesNotMatch(html, /Chat 11/);
-    assert.doesNotMatch(html, /Chat 12/);
-    assert.match(html, /telegram-signout/);
-    assert.equal(telegram.seenChatsArgs.length, 1);
-    assert.equal(telegram.seenChatsArgs[0]?.limit, 10);
+    assert.match(html, /Trending topics on Bluesky/);
+    // The listing is capped at 10 trends even when the server returns more.
+    const trendItems = [...html.matchAll(/trend-item/g)].length;
+    assert.equal(trendItems, 10);
+    assert.match(html, /Trend 01/);
+    assert.doesNotMatch(html, /Trend 11/);
+    assert.doesNotMatch(html, /Trend 12/);
+    // Anonymous read access: no sign-in or sign-out control at all.
+    assert.doesNotMatch(html, /bluesky-signin/);
+    assert.doesNotMatch(html, /bluesky-signout/);
+    assert.equal(bluesky.seenTrendingArgs.length, 1);
+    assert.equal(bluesky.seenTrendingArgs[0]?.limit, 10);
   } finally {
     await sample?.stop();
-    await telegram.stop();
-    await rm(vaultDir, { recursive: true, force: true });
-  }
-});
-
-test("signed-out home shows a Telegram sign-in control instead of chats", async () => {
-  const telegram = await startFakeTelegramServer();
-  const vaultDir = await mkdtemp(join(tmpdir(), "web-sample-telegram-out-"));
-  let sample: WebSample | null = null;
-  try {
-    sample = await startWebSample(vaultDir, { TELEGRAM_MCP_URL: `${telegram.baseUrl}/mcp` });
-    const response = await fetch(`${sample.baseUrl}/`);
-    assert.equal(response.status, 200);
-    const html = await response.text();
-    assert.match(html, /Sign in with Telegram/);
-    assert.match(html, /telegram-signin/);
-    assert.doesNotMatch(html, /chat-item/);
-  } finally {
-    await sample?.stop();
-    await telegram.stop();
+    await bluesky.stop();
     await rm(vaultDir, { recursive: true, force: true });
   }
 });

@@ -91,9 +91,9 @@ Double-click WebSample.exe. It starts the blog locally and opens your browser.
 
 - No Node.js, npm, or environment variables are required.
 - The site is served at http://127.0.0.1:8800 (if that port is busy, the next free port is used).
-- No local server is started: the home page loads the top 10 Hugging Face papers over MCP from the hosted Hugging Face MCP server (https://huggingface.co/mcp), plus Telegram and Stack Overflow sign-in boxes, and the Integrations page connects GitHub, Notion, Hugging Face, Telegram, Stack Overflow, or any compatible MCP server by URL.
+- No local server is started: the home page loads the top 10 Hugging Face papers over MCP from the hosted Hugging Face MCP server (https://huggingface.co/mcp), plus Bluesky trending topics and a Stack Overflow sign-in box, and the Integrations page connects GitHub, Notion, Hugging Face, Bluesky, Stack Overflow, or any compatible MCP server by URL.
 - Optional: set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in the environment to show a "Your GitHub repositories" box on the home page (sign in / sign out; lists your 10 most recently pushed repositories over MCP).
-- The Telegram and Stack Overflow home boxes sign in from the page itself (no environment variables needed); TELEGRAM_MCP_URL and STACKOVERFLOW_MCP_URL override their hosted endpoints.
+- The Bluesky home box reads anonymously (no sign-in); the Stack Overflow home box signs in from the page itself. BLUESKY_MCP_URL and STACKOVERFLOW_MCP_URL override their hosted endpoints.
 - Optional: set WEB_SAMPLE_START_LOCAL_SERVERS=1 in the environment to auto-start the bundled local MCP server (McpServer\\mcp-server.exe) for the offline blog feed, Gmail and Mastodon examples.
 - Pass --no-open to skip opening the browser (the URL is printed in the console).
 

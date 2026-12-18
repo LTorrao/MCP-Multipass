@@ -290,6 +290,7 @@ async function startWebSample(vaultDir: string, env: Record<string, string> = {}
     MASTODON_MCP_URL: "https://mastodon.invalid/mcp",
     // Keep the hosted Hugging Face MCP call offline in these tests.
     HF_MCP_URL: "http://127.0.0.1:9/mcp",
+    BLUESKY_MCP_URL: "http://127.0.0.1:9/mcp",
     ...env,
   });
 }

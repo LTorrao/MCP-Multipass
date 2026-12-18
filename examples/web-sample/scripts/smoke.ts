@@ -80,8 +80,10 @@ async function main(): Promise<void> {
     web = await startSpawnedServer(webSampleServerPath, {
       WEB_SAMPLE_DISABLE_DOTENV: "1",
       WEB_SAMPLE_VAULT_DIR: vaultDir,
+      WEB_SAMPLE_START_LOCAL_SERVERS: "1",
       LOCAL_MCP_URL: customUrl,
       MASTODON_MCP_URL: "https://mastodon.invalid/mcp",
+      HF_MCP_URL: "http://127.0.0.1:9/mcp",
     });
     const baseUrl = web.baseUrl;
     const vault = new TokenVault({
@@ -106,7 +108,7 @@ async function main(): Promise<void> {
     assert(profilesResponse.status === 200, `profiles returned ${profilesResponse.status}`);
     const profiles = (await profilesResponse.json()) as any;
     const profileIds = (profiles.profiles as any[]).map((profile) => profile.id).sort();
-    assert(profileIds.join(",") === "github,gmail,local-custom,mastodon,notion", `unexpected profiles: ${profileIds.join(",")}`);
+    assert(profileIds.join(",") === "github,gmail,huggingface,local-custom,mastodon,notion", `unexpected profiles: ${profileIds.join(",")}`);
     assert(!JSON.stringify(profiles).includes("clientSecret"), "profiles must not expose secrets");
 
     // 0. Blog pages render posts over MCP from the local custom server and keep Integrations controls.

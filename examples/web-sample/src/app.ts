@@ -42,7 +42,12 @@ import {
   MASTODON_CONNECTION_ID,
 } from "./mastodon.ts";
 import { resolveMastodonMcpUrl } from "./mastodon-mcp.ts";
-import { isRemoteOnly, resolveLocalMcpUrl } from "./local-mcp.ts";
+import { isLocalServersEnabled, resolveLocalMcpUrl } from "./local-mcp.ts";
+import {
+  HUGGINGFACE_CONNECTION_ID,
+  loadHuggingFacePapers,
+  resolveHuggingFaceMcpUrl,
+} from "./huggingface.ts";
 
 export interface WebSampleOptions {
   env?: Record<string, string | undefined>;
@@ -232,15 +237,17 @@ export class WebSampleApp {
       }
 
       if (method === "GET" && url.pathname === "/") {
-        const remoteOnly = isRemoteOnly(this.env);
-        const gmail = remoteOnly ? null : await loadGmailHomeState(this);
-        const mastodon = remoteOnly ? null : await loadMastodonHomeState(this);
+        const localEnabled = isLocalServersEnabled(this.env);
+        const gmail = localEnabled || isGmailConfigured(this.env) ? await loadGmailHomeState(this) : null;
+        const mastodon =
+          localEnabled || this._hasExplicitMastodonUrl() ? await loadMastodonHomeState(this) : null;
         if (gmail?.connected) {
           htmlResponse(res, 200, renderGmailInboxPage(gmail));
           return;
         }
         const listing = await loadBlogPosts(this);
-        htmlResponse(res, 200, renderHomePage(listing, gmail, mastodon));
+        const papers = localEnabled ? null : await loadHuggingFacePapers(this);
+        htmlResponse(res, 200, renderHomePage(listing, gmail, mastodon, papers));
         return;
       }
 
@@ -308,7 +315,7 @@ export class WebSampleApp {
           htmlResponse(res, 404, renderErrorPage(404, "No Gmail message with that id."));
           return;
         }
-        if (!isGmailConfigured(this.env) || isRemoteOnly(this.env)) {
+        if (!isGmailConfigured(this.env)) {
           htmlResponse(res, 404, renderErrorPage(404, "Gmail is not configured on this server."));
           return;
         }
@@ -561,8 +568,14 @@ export class WebSampleApp {
     return null;
   }
 
+  _hasExplicitMastodonUrl(): boolean {
+    const configured = this.env.MASTODON_MCP_URL?.trim();
+    return configured !== undefined && configured.length > 0;
+  }
+
   _profilesPayload(): Record<string, unknown> {
     const localUrl = resolveLocalMcpUrl(this.env);
+    const localEnabled = isLocalServersEnabled(this.env);
     const githubConfigured = Boolean(this.env.GITHUB_CLIENT_ID && this.env.GITHUB_CLIENT_SECRET);
     const remoteProfiles = [
       {
@@ -579,9 +592,33 @@ export class WebSampleApp {
         profile: "notion",
         configured: true,
       },
+      {
+        id: HUGGINGFACE_CONNECTION_ID,
+        label: "Hugging Face",
+        kind: "profile",
+        profile: HUGGINGFACE_CONNECTION_ID,
+        configured: true,
+      },
     ];
-    if (isRemoteOnly(this.env)) {
-      return { aiInvolved: false, remoteOnly: true, profiles: remoteProfiles };
+    const gmailProfile = {
+      id: "gmail",
+      label: "Gmail",
+      kind: "profile",
+      profile: "gmail",
+      configured: isGmailConfigured(this.env),
+    };
+    const mastodonProfile = {
+      id: "mastodon",
+      label: "Mastodon",
+      kind: "profile",
+      profile: "mastodon",
+      configured: true,
+    };
+    if (!localEnabled) {
+      const profiles: unknown[] = [...remoteProfiles];
+      if (isGmailConfigured(this.env)) profiles.push(gmailProfile);
+      if (this._hasExplicitMastodonUrl()) profiles.push(mastodonProfile);
+      return { aiInvolved: false, remoteOnly: true, profiles };
     }
     return {
       aiInvolved: false,
@@ -593,20 +630,8 @@ export class WebSampleApp {
           url: localUrl,
         },
         ...remoteProfiles,
-        {
-          id: "gmail",
-          label: "Gmail",
-          kind: "profile",
-          profile: "gmail",
-          configured: isGmailConfigured(this.env),
-        },
-        {
-          id: "mastodon",
-          label: "Mastodon",
-          kind: "profile",
-          profile: "mastodon",
-          configured: true,
-        },
+        gmailProfile,
+        mastodonProfile,
       ],
     };
   }
@@ -616,16 +641,30 @@ export class WebSampleApp {
     overrides: { label?: string; callbackUrl?: string } = {},
   ): Promise<Record<string, unknown>> {
     const profile = typeof body.profile === "string" ? body.profile.trim() : "";
-    if (isRemoteOnly(this.env) && (profile === "gmail" || profile === MASTODON_CONNECTION_ID)) {
+    const localEnabled = isLocalServersEnabled(this.env);
+    if (!localEnabled && profile === "gmail" && !isGmailConfigured(this.env)) {
       throw new HttpError(
         400,
-        "Remote-only mode: the Gmail and Mastodon presets need their local MCP servers; connect a remote MCP server instead.",
+        "The Gmail preset needs its local MCP server or Gmail credentials; connect a remote MCP server instead.",
+      );
+    }
+    if (!localEnabled && profile === MASTODON_CONNECTION_ID && !this._hasExplicitMastodonUrl()) {
+      throw new HttpError(
+        400,
+        "The Mastodon preset needs its local MCP server; connect a remote MCP server instead.",
       );
     }
     if (profile === MASTODON_CONNECTION_ID) {
       return await this._connectMastodon(body);
     }
-    const target = buildTarget(body);
+    const target =
+      profile === HUGGINGFACE_CONNECTION_ID
+        ? {
+            url: resolveHuggingFaceMcpUrl(this.env),
+            id: HUGGINGFACE_CONNECTION_ID,
+            name: "Hugging Face",
+          }
+        : buildTarget(body);
     const attemptId = randomUUID();
     let settleAuthorize: ((info: { authorizationUrl: string }) => void) | null = null;
     const authorizeReady = new Promise<{ authorizationUrl: string }>((resolve) => {
@@ -644,7 +683,9 @@ export class WebSampleApp {
 
     const label =
       overrides.label ??
-      (typeof body.profile === "string" && body.profile.trim().length > 0
+      (profile === HUGGINGFACE_CONNECTION_ID
+        ? "Hugging Face"
+        : typeof body.profile === "string" && body.profile.trim().length > 0
         ? body.profile.trim()
         : typeof body.url === "string" && body.url.trim().length > 0
           ? body.url.trim()

@@ -9,10 +9,21 @@ import { fileURLToPath } from "node:url";
 export const DEFAULT_LOCAL_MCP_PORT = 8786;
 export const DEFAULT_LOCAL_MCP_URL = `http://127.0.0.1:${DEFAULT_LOCAL_MCP_PORT}/mcp`;
 
-/** When set, the web sample starts no local MCP servers and offers only remote presets. */
-export function isRemoteOnly(env: Record<string, string | undefined>): boolean {
-  const value = env.WEB_SAMPLE_REMOTE_ONLY?.trim().toLowerCase();
+/**
+ * Local example servers are off by default: the web sample runs with zero local
+ * processes and uses remote MCP servers (GitHub, Notion, Hugging Face, or any
+ * URL). Set WEB_SAMPLE_START_LOCAL_SERVERS=1 to auto-start the local example
+ * servers (offline blog feed, Gmail, Mastodon) again.
+ */
+export function isLocalServersEnabled(env: Record<string, string | undefined>): boolean {
+  const value = env.WEB_SAMPLE_START_LOCAL_SERVERS?.trim().toLowerCase();
   return value === "1" || value === "true" || value === "yes";
+}
+
+/** True when the user explicitly pointed LOCAL_MCP_URL at an MCP server. */
+export function hasExplicitLocalMcpUrl(env: Record<string, string | undefined>): boolean {
+  const configured = env.LOCAL_MCP_URL?.trim();
+  return configured !== undefined && configured.length > 0;
 }
 
 export function defaultLocalMcpUrl(env: Record<string, string | undefined>): string {

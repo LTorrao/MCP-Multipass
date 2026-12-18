@@ -288,6 +288,8 @@ async function startWebSample(vaultDir: string, env: Record<string, string> = {}
     LOCAL_MCP_URL: "",
     // Nothing should auto-spawn the real Mastodon server unless a test opts in.
     MASTODON_MCP_URL: "https://mastodon.invalid/mcp",
+    // Keep the hosted Hugging Face MCP call offline in these tests.
+    HF_MCP_URL: "http://127.0.0.1:9/mcp",
     ...env,
   });
 }
@@ -373,6 +375,7 @@ test("signed-out home shows the Mastodon sign-in button while keeping the local 
   let web: WebSample | null = null;
   try {
     web = await startWebSample(join(dir, "vault"), {
+      WEB_SAMPLE_START_LOCAL_SERVERS: "1",
       MASTODON_MCP_URL: `${fake.baseUrl}/mcp`,
     });
     const homeResponse = await fetch(`${web.baseUrl}/`);
@@ -398,6 +401,7 @@ test("connected Mastodon lists trending hashtags, renders a post page, and sign-
   try {
     const vault = await seedMastodonTokens(vaultDir);
     web = await startWebSample(vaultDir, {
+      WEB_SAMPLE_START_LOCAL_SERVERS: "1",
       MASTODON_MCP_URL: `${fake.baseUrl}/mcp`,
     });
 
@@ -468,6 +472,7 @@ test("a rejected Mastodon token is cleared so the next visit offers sign-in agai
   try {
     const vault = await seedMastodonTokens(vaultDir);
     web = await startWebSample(vaultDir, {
+      WEB_SAMPLE_START_LOCAL_SERVERS: "1",
       MASTODON_MCP_URL: `${fake.baseUrl}/mcp`,
     });
 
@@ -505,6 +510,7 @@ test("Mastodon tool failures render generic errors without raw upstream details"
   try {
     await seedMastodonTokens(vaultDir);
     web = await startWebSample(vaultDir, {
+      WEB_SAMPLE_START_LOCAL_SERVERS: "1",
       MASTODON_MCP_URL: `${fake.baseUrl}/mcp`,
     });
 
@@ -608,6 +614,7 @@ test("web sample auto-starts the Mastodon MCP server on MASTODON_MCP_PORT and st
   let web: WebSample | null = null;
   try {
     web = await startWebSample(join(dir, "vault"), {
+      WEB_SAMPLE_START_LOCAL_SERVERS: "1",
       MASTODON_MCP_PORT: String(port),
       MASTODON_MCP_URL: "",
     });
@@ -628,44 +635,6 @@ test("web sample auto-starts the Mastodon MCP server on MASTODON_MCP_PORT and st
   }
 });
 
-test("WEB_SAMPLE_REMOTE_ONLY=1 starts no local MCP servers and offers only remote presets", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-remote-only-"));
-  const localPort = await freePort();
-  const gmailPort = await freePort();
-  const mastodonPort = await freePort();
-  let web: WebSample | null = null;
-  try {
-    web = await startWebSample(dir, {
-      WEB_SAMPLE_REMOTE_ONLY: "1",
-      LOCAL_MCP_PORT: String(localPort),
-      GMAIL_MCP_PORT: String(gmailPort),
-      MASTODON_MCP_PORT: String(mastodonPort),
-      MASTODON_MCP_URL: "",
-      GMAIL_MCP_URL: "",
-    });
-    assert.doesNotMatch(web.stdout(), /Auto-started/);
-    assert.equal(await isListening(localPort), false);
-    assert.equal(await isListening(gmailPort), false);
-    assert.equal(await isListening(mastodonPort), false);
-    const profiles = await (await fetch(`${web.baseUrl}/api/profiles`)).json();
-    assert.deepEqual(
-      (profiles.profiles as Array<{ id: string }>).map((profile) => profile.id),
-      ["github", "notion"],
-    );
-    const home = await (await fetch(`${web.baseUrl}/`)).text();
-    assert.doesNotMatch(home, /Sign in with Mastodon/);
-    assert.doesNotMatch(home, /gmail-section/);
-    assert.match(home, /Remote-only mode/);
-    const mastodonConnect = await postJson(`${web.baseUrl}/api/connections`, { profile: "mastodon" });
-    assert.equal(mastodonConnect.status, 400);
-    const gmailConnect = await postJson(`${web.baseUrl}/api/connections`, { profile: "gmail" });
-    assert.equal(gmailConnect.status, 400);
-  } finally {
-    if (web) await web.stop();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
 test("web sample reuses an already-running Mastodon MCP server instead of spawning another", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-mastodon-reuse-"));
   const port = await freePort();
@@ -676,6 +645,7 @@ test("web sample reuses an already-running Mastodon MCP server instead of spawni
   let web: WebSample | null = null;
   try {
     web = await startWebSample(join(dir, "vault"), {
+      WEB_SAMPLE_START_LOCAL_SERVERS: "1",
       MASTODON_MCP_PORT: String(port),
       MASTODON_MCP_URL: "",
     });

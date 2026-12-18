@@ -2,7 +2,8 @@ import type { McpCallResult, McpTool } from "../../../packages/mcp-client/src/in
 import type { Multipass } from "../../../packages/sdk-js/src/index.ts";
 import type { TokenVault } from "../../../packages/token-vault/src/index.ts";
 import { escapeHtml, renderMarkdown } from "./markdown.ts";
-import { isRemoteOnly, resolveLocalMcpUrl } from "./local-mcp.ts";
+import { hasExplicitLocalMcpUrl, isLocalServersEnabled, resolveLocalMcpUrl } from "./local-mcp.ts";
+import type { HuggingFaceHomeState } from "./huggingface.ts";
 
 export interface PostSummary {
   id: string;
@@ -199,9 +200,13 @@ function parsePostList(parsed: unknown, label: string): Post[] {
   return container.map((item, index) => normalizePost(item, index));
 }
 
+function isLocalCustomAvailable(env: Record<string, string | undefined>): boolean {
+  return isLocalServersEnabled(env) || hasExplicitLocalMcpUrl(env);
+}
+
 async function ensureLocalConnection(host: BlogHost): Promise<string> {
-  if (isRemoteOnly(host.env)) {
-    throw new Error("the local custom MCP server is disabled in remote-only mode");
+  if (!isLocalCustomAvailable(host.env)) {
+    throw new Error("the local custom MCP server is not enabled; connect Notion or a remote MCP server by URL");
   }
   const url = localUrl(host);
   if (host.metadata.has(url)) return url;
@@ -267,7 +272,7 @@ export async function loadBlogPosts(host: BlogHost): Promise<BlogListing> {
       return { source: "notion", posts };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (isRemoteOnly(host.env)) {
+      if (!isLocalCustomAvailable(host.env)) {
         return {
           source: "notion",
           posts: [],
@@ -278,12 +283,8 @@ export async function loadBlogPosts(host: BlogHost): Promise<BlogListing> {
       return { ...local, notice: `Notion sync unavailable (${message}); showing local posts.` };
     }
   }
-  if (isRemoteOnly(host.env)) {
-    return {
-      source: "local",
-      posts: [],
-      notice: "Remote-only mode: no local MCP servers run here. Connect Notion under Integrations to load posts over MCP.",
-    };
+  if (!isLocalCustomAvailable(host.env)) {
+    return { source: "local", posts: [] };
   }
   return await loadLocalPostsSafe(host);
 }
@@ -486,10 +487,42 @@ function renderMastodonHomeSection(mastodon: MastodonHomeState): string {
   return mastodon.connected ? renderMastodonTagsSection(mastodon) : renderMastodonSignInSection(mastodon);
 }
 
+export function renderHuggingFacePapersSection(papers: HuggingFaceHomeState): string {
+  const error = papers.error
+    ? `\n        <p class="notice">Top papers are unavailable (${escapeHtml(papers.error)}).</p>`
+    : "";
+  const items =
+    papers.papers.length === 0
+      ? papers.error
+        ? ""
+        : `\n        <p class="hint">No papers returned right now.</p>`
+      : `\n        <ol class="paper-list">${papers.papers
+          .map((paper) => {
+            const title = paper.url
+              ? `<a href="${escapeHtml(paper.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(paper.title)}</a>`
+              : escapeHtml(paper.title);
+            const meta = [paper.upvotes > 0 ? `${paper.upvotes} upvotes` : "", paper.id]
+              .filter((part) => part.length > 0)
+              .join(" · ");
+            return `\n          <li class="paper-item">
+            <h3 class="paper-title">${title}</h3>
+            ${meta ? `<p class="paper-meta">${escapeHtml(meta)}</p>` : ""}
+            ${paper.summary ? `<p class="paper-summary">${escapeHtml(paper.summary)}</p>` : ""}
+          </li>`;
+          })
+          .join("")}
+        </ol>`;
+  return `<section class="papers-section" id="huggingface-section" aria-label="Hugging Face papers">
+        <h2>Top 30 papers on Hugging Face</h2>
+        <p class="hint">Loaded over MCP from the hosted Hugging Face MCP server (no local process).</p>${error}${items}
+      </section>`;
+}
+
 export function renderHomePage(
   listing: BlogListing,
   gmail: GmailHomeState | null = null,
   mastodon: MastodonHomeState | null = null,
+  papers: HuggingFaceHomeState | null = null,
 ): string {
   const notice = listing.notice
     ? `\n      <aside class="notice">${escapeHtml(listing.notice)}</aside>`
@@ -508,10 +541,19 @@ export function renderHomePage(
           .join("");
   const gmailSection = gmail ? `\n      ${renderGmailSignInSection(gmail)}` : "";
   const mastodonSection = mastodon ? `\n      ${renderMastodonHomeSection(mastodon)}` : "";
+  const papersSection = papers ? `\n      ${renderHuggingFacePapersSection(papers)}` : "";
+  const showBlog = papers === null || listing.posts.length > 0 || listing.notice !== undefined || listing.source === "notion";
+  if (!showBlog) {
+    const body = `      <section class="blog-intro">
+        <h1>Daily papers over MCP</h1>
+        <p>This page is ordinary software loading live data over MCP from the hosted Hugging Face MCP server.</p>
+      </section>${papersSection}`;
+    return layout("Home", body, gmail !== null || mastodon !== null);
+  }
   const body = `      <section class="blog-intro">
         <h1>Notes on connecting ordinary software</h1>
         <p>This blog is a normal website whose content is loaded over MCP from ${escapeHtml(sourceLabel(listing.source))}.</p>
-      </section>${gmailSection}${mastodonSection}${notice}
+      </section>${gmailSection}${mastodonSection}${papersSection}${notice}
       <section class="post-list" aria-label="Posts">${posts}
       </section>`;
   return layout("Home", body, gmail !== null || mastodon !== null);

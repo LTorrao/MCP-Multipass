@@ -53,6 +53,7 @@ async function startWebSample(vaultDir: string, env: Record<string, string> = {}
     // Nothing may auto-spawn the real Mastodon MCP server on the default port
     // during these tests; Mastodon has its own test file.
     MASTODON_MCP_URL: "https://mastodon.invalid/mcp",
+    HF_MCP_URL: "http://127.0.0.1:9/mcp",
     ...env,
   });
 }
@@ -112,6 +113,7 @@ test("web sample auto-starts the bundled local MCP server for the default URL an
   let web: WebSample | null = null;
   try {
     web = await startWebSample(join(dir, "vault"), {
+      WEB_SAMPLE_START_LOCAL_SERVERS: "1",
       LOCAL_MCP_PORT: String(port),
       LOCAL_MCP_URL: "",
     });
@@ -148,6 +150,7 @@ test("web sample reuses an already-running local MCP server instead of spawning 
   let web: WebSample | null = null;
   try {
     web = await startWebSample(join(dir, "vault"), {
+      WEB_SAMPLE_START_LOCAL_SERVERS: "1",
       LOCAL_MCP_PORT: String(port),
       LOCAL_MCP_URL: "",
     });

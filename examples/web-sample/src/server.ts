@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { createWebSampleApp } from "./app.ts";
 import { ensureGmailMcpServer } from "./gmail-mcp.ts";
 import { ensureMastodonMcpServer } from "./mastodon-mcp.ts";
-import { ensureLocalMcpServer, isRemoteOnly } from "./local-mcp.ts";
+import { ensureLocalMcpServer, isLocalServersEnabled } from "./local-mcp.ts";
 import type { ManagedLocalMcpServer } from "./local-mcp.ts";
 
 function parseEnvFile(text: string): Record<string, string> {
@@ -109,12 +109,14 @@ async function main(): Promise<void> {
     callbackUrl: env.WEB_SAMPLE_CALLBACK_URL,
   });
 
-  const remoteOnly = isRemoteOnly(env);
+  const localEnabled = isLocalServersEnabled(env);
   let localServer: ManagedLocalMcpServer | null = null;
   let gmailServer: ManagedLocalMcpServer | null = null;
   let mastodonServer: ManagedLocalMcpServer | null = null;
-  if (remoteOnly) {
-    console.log("Remote-only mode: no local MCP servers are started; connect remote MCP servers by URL or preset");
+  if (!localEnabled) {
+    console.log(
+      "Zero-local-server mode: no local MCP servers are started; connect remote MCP servers by preset (GitHub, Notion, Hugging Face) or URL. Set WEB_SAMPLE_START_LOCAL_SERVERS=1 to auto-start the local example servers.",
+    );
   } else {
     try {
       localServer = await ensureLocalMcpServer(env);

@@ -4,7 +4,9 @@ import type { TokenVault } from "../../../packages/token-vault/src/index.ts";
 import { escapeHtml, renderMarkdown } from "./markdown.ts";
 import { hasExplicitLocalMcpUrl, isLocalServersEnabled, resolveLocalMcpUrl } from "./local-mcp.ts";
 import type { HuggingFaceHomeState } from "./huggingface.ts";
-import type { GithubHomeState } from "./github.ts";
+import type { RepositorySummary } from "./github.ts";
+import type { TelegramChatSummary } from "./telegram.ts";
+import type { StackOverflowPostSummary } from "./stackoverflow.ts";
 
 export interface PostSummary {
   id: string;
@@ -67,6 +69,27 @@ export interface BlogHost {
     body: Record<string, unknown>,
     overrides?: { label?: string; callbackUrl?: string },
   ): Promise<Record<string, unknown>>;
+}
+
+export interface GithubHomeState {
+  configured: boolean;
+  connected: boolean;
+  repositories: RepositorySummary[];
+  error?: string;
+}
+
+export interface TelegramHomeState {
+  configured: boolean;
+  connected: boolean;
+  chats: TelegramChatSummary[];
+  error?: string;
+}
+
+export interface StackOverflowHomeState {
+  configured: boolean;
+  connected: boolean;
+  posts: StackOverflowPostSummary[];
+  error?: string;
 }
 
 export interface BlogListing {
@@ -565,12 +588,99 @@ export function renderGithubHomeSection(github: GithubHomeState): string {
       </section>`;
 }
 
+export function renderTelegramHomeSection(telegram: TelegramHomeState): string {
+  const items =
+    !telegram.connected || telegram.chats.length === 0
+      ? ""
+      : `\n        <ul class="chat-list">${telegram.chats
+          .map((chat) => {
+            const when = chat.lastMessageAt ? new Date(chat.lastMessageAt).toISOString().slice(0, 16).replace("T", " ") : "";
+            const meta = [when, chat.lastMessage].filter((part) => part.length > 0).join(" · ");
+            return `\n          <li class="chat-item">
+            <h3 class="chat-name">${escapeHtml(chat.title)}</h3>
+            ${meta ? `<p class="chat-meta">${escapeHtml(meta)}</p>` : ""}
+          </li>`;
+          })
+          .join("")}
+        </ul>`;
+  if (!telegram.configured) {
+    return `<section class="telegram-section" id="telegram-section" aria-label="Telegram chats">
+        <h2>Your recent Telegram chats</h2>
+        <p class="hint">Telegram sign-in is not configured on this server.</p>
+      </section>`;
+  }
+  if (!telegram.connected) {
+    const error = telegram.error
+      ? `\n        <p class="notice">Telegram chats are unavailable (${escapeHtml(telegram.error)}).</p>`
+      : "";
+    return `<section class="telegram-section" id="telegram-section" aria-label="Telegram chats">
+        <h2>Your recent Telegram chats</h2>
+        <button id="telegram-signin" type="button">Sign in with Telegram</button>
+        <p id="telegram-status" class="message" aria-live="polite"></p>${error}
+      </section>`;
+  }
+  return `<section class="telegram-section" id="telegram-section" aria-label="Telegram chats">
+        <h2>Your recent Telegram chats</h2>
+        <div class="mastodon-actions">
+          <button id="telegram-signout" type="button">Sign out</button>
+        </div>
+        <p id="telegram-status" class="message" aria-live="polite"></p>${items}
+      </section>`;
+}
+
+export function renderStackOverflowHomeSection(stackOverflow: StackOverflowHomeState): string {
+  const items =
+    !stackOverflow.connected || stackOverflow.posts.length === 0
+      ? ""
+      : `\n        <ul class="stack-list">${stackOverflow.posts
+          .map((post) => {
+            const title = post.url
+              ? `<a href="${escapeHtml(post.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(post.title)}</a>`
+              : escapeHtml(post.title);
+            const activity = post.activityAt
+              ? new Date(post.activityAt).toISOString().slice(0, 16).replace("T", " ")
+              : "";
+            return `\n          <li class="stack-item">
+            <h3 class="stack-title">${title}</h3>
+            ${activity ? `<p class="stack-meta">active ${escapeHtml(activity)}</p>` : ""}
+            ${post.summary ? `<p class="stack-summary">${escapeHtml(post.summary)}</p>` : ""}
+          </li>`;
+          })
+          .join("")}
+        </ul>`;
+  if (!stackOverflow.configured) {
+    return `<section class="stackoverflow-section" id="stackoverflow-section" aria-label="Stack Overflow activity">
+        <h2>Recent Stack Overflow activity</h2>
+        <p class="hint">Stack Overflow sign-in is not configured on this server.</p>
+      </section>`;
+  }
+  if (!stackOverflow.connected) {
+    const error = stackOverflow.error
+      ? `\n        <p class="notice">Stack Overflow posts are unavailable (${escapeHtml(stackOverflow.error)}).</p>`
+      : "";
+    return `<section class="stackoverflow-section" id="stackoverflow-section" aria-label="Stack Overflow activity">
+        <h2>Recent Stack Overflow activity</h2>
+        <button id="stackoverflow-signin" type="button">Sign in with Stack Overflow</button>
+        <p id="stackoverflow-status" class="message" aria-live="polite"></p>${error}
+      </section>`;
+  }
+  return `<section class="stackoverflow-section" id="stackoverflow-section" aria-label="Stack Overflow activity">
+        <h2>Recent Stack Overflow activity</h2>
+        <div class="mastodon-actions">
+          <button id="stackoverflow-signout" type="button">Sign out</button>
+        </div>
+        <p id="stackoverflow-status" class="message" aria-live="polite"></p>${items}
+      </section>`;
+}
+
 export function renderHomePage(
   listing: BlogListing,
   gmail: GmailHomeState | null = null,
   mastodon: MastodonHomeState | null = null,
   papers: HuggingFaceHomeState | null = null,
   github: GithubHomeState | null = null,
+  telegram: TelegramHomeState | null = null,
+  stackOverflow: StackOverflowHomeState | null = null,
 ): string {
   const notice = listing.notice
     ? `\n      <aside class="notice">${escapeHtml(listing.notice)}</aside>`
@@ -588,21 +698,27 @@ export function renderHomePage(
           )
           .join("");
   const githubSection = github ? `\n      ${renderGithubHomeSection(github)}` : "";
+  const telegramSection = telegram ? `\n      ${renderTelegramHomeSection(telegram)}` : "";
+  const stackOverflowSection = stackOverflow ? `\n      ${renderStackOverflowHomeSection(stackOverflow)}` : "";
   const gmailSection = gmail ? `\n      ${renderGmailSignInSection(gmail)}` : "";
   const mastodonSection = mastodon ? `\n      ${renderMastodonHomeSection(mastodon)}` : "";
   const papersSection = papers ? `\n      ${renderHuggingFacePapersSection(papers)}` : "";
+  const serviceGrid = githubSection || papersSection || telegramSection || stackOverflowSection
+    ? `\n      <div class="service-grid">${papersSection}${githubSection}${telegramSection}${stackOverflowSection}
+      </div>`
+    : "";
   const showBlog = papers === null || listing.posts.length > 0 || listing.notice !== undefined || listing.source === "notion";
   if (!showBlog) {
     const body = `      <section class="blog-intro">
-        <h1>Daily papers over MCP</h1>
-        <p>This page is ordinary software loading live data over MCP from the hosted Hugging Face MCP server.</p>
-      </section>${githubSection}${papersSection}`;
+        <h1>Daily things over MCP</h1>
+        <p>This page is ordinary software loading live data over MCP from Hugging Face, GitHub, Telegram and Stack Overflow.</p>
+      </section>${serviceGrid}`;
     return layout("Home", body, gmail !== null || mastodon !== null || github !== null);
   }
   const body = `      <section class="blog-intro">
         <h1>Notes on connecting ordinary software</h1>
         <p>This blog is a normal website whose content is loaded over MCP from ${escapeHtml(sourceLabel(listing.source))}.</p>
-      </section>${githubSection}${gmailSection}${mastodonSection}${papersSection}${notice}
+      </section>${serviceGrid}${gmailSection}${mastodonSection}${notice}
       <section class="post-list" aria-label="Posts">${posts}
       </section>`;
   return layout("Home", body, gmail !== null || mastodon !== null || github !== null);

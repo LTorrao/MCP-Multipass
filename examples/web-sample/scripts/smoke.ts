@@ -108,7 +108,7 @@ async function main(): Promise<void> {
     assert(profilesResponse.status === 200, `profiles returned ${profilesResponse.status}`);
     const profiles = (await profilesResponse.json()) as any;
     const profileIds = (profiles.profiles as any[]).map((profile) => profile.id).sort();
-    assert(profileIds.join(",") === "github,gmail,huggingface,local-custom,mastodon,notion", `unexpected profiles: ${profileIds.join(",")}`);
+    assert(profileIds.join(",") === "github,gmail,huggingface,local-custom,mastodon,notion,stackoverflow,telegram", `unexpected profiles: ${profileIds.join(",")}`);
     assert(!JSON.stringify(profiles).includes("clientSecret"), "profiles must not expose secrets");
 
     // 0. Blog pages render posts over MCP from the local custom server and keep Integrations controls.

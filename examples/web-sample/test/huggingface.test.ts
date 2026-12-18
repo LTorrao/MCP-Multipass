@@ -239,7 +239,7 @@ test("default run starts no local servers, offers remote presets, and renders th
     const profiles = (await profilesResponse.json()) as any;
     assert.deepEqual(
       (profiles.profiles as Array<{ id: string }>).map((profile) => profile.id),
-      ["github", "notion", "huggingface"],
+      ["github", "notion", "huggingface", "telegram", "stackoverflow"],
     );
     const huggingFace = (profiles.profiles as any[]).find((profile) => profile.id === "huggingface");
     assert.equal(huggingFace.kind, "profile");
@@ -303,7 +303,7 @@ test("WEB_SAMPLE_START_LOCAL_SERVERS=1 opts back into the local example servers 
     const profiles = (await (await fetch(`${web.baseUrl}/api/profiles`)).json()) as any;
     assert.deepEqual(
       (profiles.profiles as Array<{ id: string }>).map((profile) => profile.id),
-      ["local-custom", "github", "notion", "huggingface", "gmail", "mastodon"],
+      ["local-custom", "github", "notion", "huggingface", "telegram", "stackoverflow", "gmail", "mastodon"],
     );
 
     const home = await (await fetch(`${web.baseUrl}/`)).text();

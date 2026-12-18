@@ -49,6 +49,12 @@ import {
   resolveHuggingFaceMcpUrl,
 } from "./huggingface.ts";
 import { loadGithubHomeState, GITHUB_CONNECTION_ID } from "./github.ts";
+import { loadTelegramHomeState, resolveTelegramMcpUrl, TELEGRAM_CONNECTION_ID } from "./telegram.ts";
+import {
+  loadStackOverflowHomeState,
+  resolveStackOverflowMcpUrl,
+  STACKOVERFLOW_CONNECTION_ID,
+} from "./stackoverflow.ts";
 
 export interface WebSampleOptions {
   env?: Record<string, string | undefined>;
@@ -249,7 +255,9 @@ export class WebSampleApp {
         const listing = await loadBlogPosts(this);
         const papers = localEnabled ? null : await loadHuggingFacePapers(this);
         const github = await loadGithubHomeState(this);
-        htmlResponse(res, 200, renderHomePage(listing, gmail, mastodon, papers, github));
+        const telegram = await loadTelegramHomeState(this);
+        const stackOverflow = await loadStackOverflowHomeState(this);
+        htmlResponse(res, 200, renderHomePage(listing, gmail, mastodon, papers, github, telegram, stackOverflow));
         return;
       }
 
@@ -601,6 +609,20 @@ export class WebSampleApp {
         profile: HUGGINGFACE_CONNECTION_ID,
         configured: true,
       },
+      {
+        id: TELEGRAM_CONNECTION_ID,
+        label: "Telegram",
+        kind: "profile",
+        profile: TELEGRAM_CONNECTION_ID,
+        configured: true,
+      },
+      {
+        id: STACKOVERFLOW_CONNECTION_ID,
+        label: "Stack Overflow",
+        kind: "profile",
+        profile: STACKOVERFLOW_CONNECTION_ID,
+        configured: true,
+      },
     ];
     const gmailProfile = {
       id: "gmail",
@@ -666,7 +688,19 @@ export class WebSampleApp {
             id: HUGGINGFACE_CONNECTION_ID,
             name: "Hugging Face",
           }
-        : buildTarget(body);
+        : profile === TELEGRAM_CONNECTION_ID
+          ? {
+              url: resolveTelegramMcpUrl(this.env),
+              id: TELEGRAM_CONNECTION_ID,
+              name: "Telegram",
+            }
+          : profile === STACKOVERFLOW_CONNECTION_ID
+            ? {
+                url: resolveStackOverflowMcpUrl(this.env),
+                id: STACKOVERFLOW_CONNECTION_ID,
+                name: "Stack Overflow",
+              }
+            : buildTarget(body);
     const attemptId = randomUUID();
     let settleAuthorize: ((info: { authorizationUrl: string }) => void) | null = null;
     const authorizeReady = new Promise<{ authorizationUrl: string }>((resolve) => {
@@ -679,6 +713,10 @@ export class WebSampleApp {
     } else if (profile === "github") {
       // Use a stable connection id so stored tokens reconnect silently on the home page.
       options.connectionId = GITHUB_CONNECTION_ID;
+    } else if (profile === TELEGRAM_CONNECTION_ID) {
+      options.connectionId = TELEGRAM_CONNECTION_ID;
+    } else if (profile === STACKOVERFLOW_CONNECTION_ID) {
+      options.connectionId = STACKOVERFLOW_CONNECTION_ID;
     }
     if (Array.isArray(body.scopes)) options.scopes = body.scopes.map((scope) => String(scope));
     if (typeof body.resource === "string" && body.resource.trim().length > 0) options.resource = body.resource.trim();

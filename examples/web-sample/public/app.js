@@ -531,14 +531,104 @@ function initIntegrationsPage() {
   run();
 }
 
+function initTelegram() {
+  const status = document.getElementById("telegram-status");
+  const signIn = document.getElementById("telegram-signin");
+  const signOut = document.getElementById("telegram-signout");
+  const setStatus = (text, isError = false) => {
+    if (!status) return;
+    status.textContent = text;
+    status.classList.toggle("error", isError);
+  };
+  if (signIn) {
+    signIn.addEventListener("click", async () => {
+      signIn.disabled = true;
+      setStatus("Connecting…");
+      await connectTarget(
+        { profile: "telegram" },
+        {
+          status,
+          onConnected: () => {
+            window.location.reload();
+          },
+        },
+      );
+      signIn.disabled = false;
+    });
+  }
+  if (signOut) {
+    signOut.addEventListener("click", async () => {
+      signOut.disabled = true;
+      setStatus("Signing out…");
+      try {
+        await api("/api/disconnect", {
+          method: "POST",
+          body: JSON.stringify({ connection: "telegram", clearTokens: true }),
+        });
+        window.location.reload();
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : String(error), true);
+        signOut.disabled = false;
+      }
+    });
+  }
+}
+
+function initStackOverflow() {
+  const status = document.getElementById("stackoverflow-status");
+  const signIn = document.getElementById("stackoverflow-signin");
+  const signOut = document.getElementById("stackoverflow-signout");
+  const setStatus = (text, isError = false) => {
+    if (!status) return;
+    status.textContent = text;
+    status.classList.toggle("error", isError);
+  };
+  if (signIn) {
+    signIn.addEventListener("click", async () => {
+      signIn.disabled = true;
+      setStatus("Connecting…");
+      await connectTarget(
+        { profile: "stackoverflow" },
+        {
+          status,
+          onConnected: () => {
+            window.location.reload();
+          },
+        },
+      );
+      signIn.disabled = false;
+    });
+  }
+  if (signOut) {
+    signOut.addEventListener("click", async () => {
+      signOut.disabled = true;
+      setStatus("Signing out…");
+      try {
+        await api("/api/disconnect", {
+          method: "POST",
+          body: JSON.stringify({ connection: "stackoverflow", clearTokens: true }),
+        });
+        window.location.reload();
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : String(error), true);
+        signOut.disabled = false;
+      }
+    });
+  }
+}
+
 if (
   document.getElementById("gmail-section") ||
   document.getElementById("mastodon-section") ||
-  document.getElementById("github-section")
+  document.getElementById("github-section") ||
+  document.getElementById("telegram-section") ||
+  document.getElementById("stackoverflow-section")
 ) {
   initGmail();
   initMastodon();
   initGithub();
+  initTelegram();
+  initStackOverflow();
 } else {
   initIntegrationsPage();
 }

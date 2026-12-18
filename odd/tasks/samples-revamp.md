@@ -29,6 +29,8 @@ T2 | S4 | worker | Blog skin for the TypeScript web sample: site UI, Integration
 T3 | S5 | worker | WPF todo desktop app (`examples/dotnet-wpf-todo`) with MCP task sync | commit: 0576dde
 T4 | S3, S6 | worker | Verify `MCPMultipass` plugin on UE 5.9.0-preview-1; restructure for packaging; headless smoke | commit: 9e12b98
 T5 | S2, S6 | worker | In-game MCP news feed HUD (posts_list/posts_get) + project Main map; package Windows zip of the game; prepare GitHub Release assets (publish only on explicit user go) | commit: 7fbf36f, e9d0873, e3a8859; zip + notes in `dist/` (gitignored)
+T6 | S2 | worker | Zero-config samples: web blog and WPF todo auto-start the bundled local MCP server when the default localhost URL is unreachable | commit: pending
+T7 | S2, S6 | worker | Standalone UE release zip: bundle self-contained local MCP server exe, game auto-spawns it for the default local URL, repackage zip | commit: pending
 
 ## Log
 
@@ -44,3 +46,9 @@ L4 — Editor python run generated an Android file server SecurityToken in `Defa
 L5 — Packaging evidence: `RunUAT.bat BuildCookRun -platform=Win64 -clientconfig=Shipping -cook -build -stage -pak -archive` exit 0 (13m57s). Packaged `dist/unreal/Windows/UnrealSample.exe` ran with `-mcpsmoketest=` against a local probe server and issued 3 POSTs to `/mcp`, confirming the MCP client flow inside the Shipping build. Archive zipped (`.pdb` excluded) to `dist/MCP-Multipass-UnrealSample-Win64.zip` (378 MB); release notes in `dist/RELEASE_NOTES.md`. Release publishing not performed (owner decision).
 
 L6 — Final verification: JS 51/51, C# SDK 8/8, WPF todo 5/5, web sample API 5/5 + smoke PASS. Merged `ODD` into `main`.
+
+L7 — User follow-up (repos feed over real GitHub MCP): implemented as `43702bf feat(unreal-sample): repositories feed mode over GitHub MCP profile` — `FeedMode` Posts/Repositories (`-mcpfeedmode=repos`), GitHub profile OAuth, repo-listing tool discovered from `tools/list`, flexible field mapping; live GitHub consent remains a human step.
+
+L8 — User verbatim:
+"I am not sure. I need the judges to be able to run our demos/samples. Having to open a server or adding .env values seems cumbersome and inpractical"
+Decision: zero-config default for judges — samples auto-start the bundled local custom MCP server when the default localhost URL is not answering; UE release zip bundles a self-contained server exe that the game spawns. Live GitHub/Notion connections stay presenter-only (demo video), never a judge requirement.

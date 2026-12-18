@@ -21,6 +21,54 @@ AMcpNewsFeedActor* AMcpNewsFeedHUD::FindFeedActor() const
 	return nullptr;
 }
 
+// Rough estimate of how many lines DrawWrappedText will produce for this text
+// (same 8px-per-character-at-scale-1 heuristic), used to keep the feed list
+// inside the HUD window.
+namespace
+{
+int32 EstimateWrappedLines(const FString& Text, float MaxWidth, float Scale)
+{
+	const int32 MaxChars = FMath::Max(10, FMath::FloorToInt(MaxWidth / (8.0f * Scale)));
+	int32 Lines = 0;
+	TArray<FString> Paragraphs;
+	FString Trimmed = Text;
+	Trimmed.TrimStartAndEndInline();
+	Trimmed.ParseIntoArray(Paragraphs, TEXT("\n"), false);
+	for (FString Paragraph : Paragraphs)
+	{
+		Paragraph.TrimStartAndEndInline();
+		while (Paragraph.StartsWith(TEXT("#")))
+		{
+			Paragraph.RightChopInline(1);
+		}
+		Paragraph.TrimStartInline();
+		if (Paragraph.IsEmpty())
+		{
+			++Lines;
+			continue;
+		}
+		TArray<FString> Words;
+		Paragraph.ParseIntoArray(Words, TEXT(" "), true);
+		int32 Current = 0;
+		for (const FString& Word : Words)
+		{
+			const int32 Candidate = Current == 0 ? Word.Len() : Current + 1 + Word.Len();
+			if (Current != 0 && Candidate > MaxChars)
+			{
+				++Lines;
+				Current = Word.Len();
+			}
+			else
+			{
+				Current = Candidate;
+			}
+		}
+		++Lines;
+	}
+	return Lines;
+}
+} // namespace
+
 void AMcpNewsFeedHUD::DrawWrappedText(const FString& Text, const FLinearColor& TextColor, float X, float& InOutY, float MaxWidth, float Scale)
 {
 	// The default engine font is roughly 8px per character at scale 1; wrap by that estimate
@@ -174,6 +222,9 @@ void AMcpNewsFeedHUD::DrawHUD()
 		return;
 	}
 
+	const float ListBottom = Canvas->SizeY - 24.0f - 24.0f; // overlay padding + hint line
+	int32 First = 0;
+	int32 Last = 0;
 	if (Feed->GetPostCount() == 0)
 	{
 		if (bRepositories)
@@ -187,19 +238,61 @@ void AMcpNewsFeedHUD::DrawHUD()
 	}
 	else
 	{
-		const int32 Selected = Feed->GetSelectedIndex();
+		const int32 Selected = FMath::Clamp(Feed->GetSelectedIndex(), 0, Feed->GetPostCount() - 1);
+		const float SummaryScale = 0.6f;
+
+		// Entry heights (title line + wrapped summary) so the list can be kept
+		// inside the HUD window while scrolling with PageUp/PageDown.
+		TArray<float> Heights;
+		Heights.SetNumUninitialized(Feed->GetPostCount());
 		for (int32 i = 0; i < Feed->GetPostCount(); ++i)
+		{
+			const FMcpNewsPost Entry = Feed->GetPost(i);
+			const FString SummaryText = Entry.Summary;
+			const int32 SummaryLines = SummaryText.IsEmpty() ? 0 : EstimateWrappedLines(SummaryText, Width - 24.0f, SummaryScale);
+			Heights[i] = 14.0f + SummaryLines * (16.0f * SummaryScale) + 7.0f;
+		}
+
+		const float ListTop = Y + 6.0f;
+		const float ListHeight = FMath::Max(60.0f, ListBottom - ListTop);
+
+		First = Selected;
+		float Accumulated = 0.0f;
+		while (First > 0)
+		{
+			const float Previous = Heights[First - 1];
+			if (Accumulated + Previous > ListHeight)
+			{
+				break;
+			}
+			Accumulated += Previous;
+			--First;
+		}
+
+		Last = First;
+		float Used = 0.0f;
+		while (Last < Feed->GetPostCount() && Used + Heights[Last] <= ListHeight)
+		{
+			Used += Heights[Last];
+			++Last;
+		}
+
+		Y = ListTop;
+		for (int32 i = First; i < Last; ++i)
 		{
 			const FMcpNewsPost Post = Feed->GetPost(i);
 			const bool bSelected = (i == Selected);
 			const FLinearColor TitleColor = bSelected ? FLinearColor(1.0f, 0.85f, 0.3f) : FLinearColor::White;
 			DrawText(FString::Printf(TEXT("%s%d. %s  -  %s"), bSelected ? TEXT("> ") : TEXT("  "), i + 1, *Post.Title, *Post.Date), TitleColor, X, Y, nullptr, 0.72f);
 			Y += 14.0f;
-			DrawWrappedText(Post.Summary, FLinearColor(0.75f, 0.8f, 0.85f), X + 24.0f, Y, Width - 24.0f, 0.6f);
+			if (!Post.Summary.IsEmpty())
+			{
+				DrawWrappedText(Post.Summary, FLinearColor(0.75f, 0.8f, 0.85f), X + 24.0f, Y, Width - 24.0f, SummaryScale);
+			}
 			Y += 7.0f;
 		}
 	}
 
-	Y += 6.0f;
-	DrawText(bRepositories ? TEXT("PageUp / PageDown: select    Enter: open repository    R: refresh") : TEXT("PageUp / PageDown: select    Enter: open post    R: refresh"), FLinearColor(0.6f, 0.65f, 0.7f), X, Y, nullptr, 0.65f);
+	Y = FMath::Min(Y + 6.0f, ListBottom);
+	DrawText(FString::Printf(TEXT("PageUp / PageDown: select    Enter: open repository    R: refresh    (%d shown of %d)"), Last - First, Feed->GetPostCount()), FLinearColor(0.6f, 0.65f, 0.7f), X, Y, nullptr, 0.65f);
 }

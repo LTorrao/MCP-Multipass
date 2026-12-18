@@ -209,6 +209,8 @@ bool LoadRepositoriesFeed(const TSharedPtr<FMcpMultipass>& MultipassPtr, const F
 			return false;
 		}
 		Arguments->SetStringField(TEXT("query"), FString::Printf(TEXT("user:%s"), *Login));
+		// GitHub returns 30 items per page by default; ask for the maximum page size.
+		Arguments->SetNumberField(TEXT("per_page"), 100);
 	}
 
 	FMcpCallResult Result;

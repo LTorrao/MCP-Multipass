@@ -9,11 +9,51 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "McpNewsFeedActor.h"
 #include "Misc/App.h"
 #include "UObject/ConstructorHelpers.h"
+
+AMcpLabeledBox::AMcpLabeledBox()
+{
+	PrimaryActorTick.bCanEverTick = false;
+
+	MeshRoot = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("MeshRoot"));
+	MeshRoot->SetMobility(EComponentMobility::Movable);
+	MeshRoot->SetCollisionProfileName(TEXT("BlockAll"));
+	MeshRoot->SetSimulatePhysics(true);
+	SetRootComponent(MeshRoot);
+
+	Label = CreateDefaultSubobject<UTextRenderComponent>(TEXT("Label"));
+	Label->SetMobility(EComponentMobility::Movable);
+	Label->SetupAttachment(MeshRoot);
+	Label->SetHorizontalAlignment(EHTA_Center);
+	Label->SetVerticalAlignment(EVRTA_TextCenter);
+}
+
+void AMcpLabeledBox::Configure(UStaticMesh* Mesh, UMaterialInterface* Material, const FString& DisplayName, float LabelHeight)
+{
+	if (MeshRoot && Mesh)
+	{
+		MeshRoot->SetStaticMesh(Mesh);
+		if (Material)
+		{
+			MeshRoot->SetMaterial(0, Material);
+		}
+	}
+	if (Label)
+	{
+		Label->SetRelativeLocation(FVector(0.0f, 0.0f, LabelHeight));
+		// Face the player spawn side (-X) so labels read from the approach.
+		Label->SetRelativeRotation(FRotator(0.0f, 180.0f, 0.0f));
+		Label->SetText(FText::FromString(DisplayName));
+		Label->SetTextRenderColor(FColor(255, 255, 255));
+		// Shrink long names so neighboring labels stay readable.
+		Label->SetWorldSize(FMath::Clamp(480.0f / static_cast<float>(FMath::Max(1, DisplayName.Len())), 16.0f, 34.0f));
+	}
+}
 
 namespace
 {
@@ -195,7 +235,13 @@ void AMcpShowcaseEnvironment::BuildLabeledScene(const TArray<FMcpShowcaseEntry>&
 
 	if (BoxCount > 0)
 	{
-		// Clean static grid in front of the player: rows along +X, columns centered on Y.
+		UWorld* World = GetWorld();
+		if (!World)
+		{
+			LabeledBoxCount = 0;
+			return;
+		}
+		// Walkable grid in front of the player: rows along +X, columns centered on Y.
 		const int32 Columns = BoxCount <= 5
 			? BoxCount
 			: FMath::Clamp(FMath::CeilToInt(FMath::Sqrt(static_cast<float>(BoxCount))), 1, 10);
@@ -211,33 +257,22 @@ void AMcpShowcaseEnvironment::BuildLabeledScene(const TArray<FMcpShowcaseEntry>&
 				StartY + Column * CellSpacing,
 				BoxHalfHeight);
 
-			UStaticMeshComponent* Box = AddBox(BoxLocation, FVector(BoxScale), Index, false);
-			if (Box)
-			{
-				LabeledComponents.Add(Box);
-			}
-
 			const FString DisplayName = Entries[Index].Name.IsEmpty()
 				? FString::Printf(TEXT("Entry %d"), Index + 1)
 				: Entries[Index].Name;
 
-			UTextRenderComponent* Label = NewObject<UTextRenderComponent>(this);
-			if (Label)
+			FActorSpawnParameters SpawnParams;
+			SpawnParams.Owner = this;
+			SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			const FTransform SpawnTransform(FRotator::ZeroRotator, BoxLocation);
+			AMcpLabeledBox* LabeledBox = World->SpawnActorDeferred<AMcpLabeledBox>(AMcpLabeledBox::StaticClass(), SpawnTransform, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+			if (LabeledBox)
 			{
-				Label->SetMobility(EComponentMobility::Movable);
-				AddInstanceComponent(Label);
-				Label->SetupAttachment(SceneRoot);
-				Label->SetRelativeLocation(BoxLocation + FVector(0.0f, 0.0f, BoxHalfHeight + LabelHeightOffset));
-				// Face the player spawn side (-X) so labels read from the approach.
-				Label->SetRelativeRotation(FRotator(0.0f, 180.0f, 0.0f));
-				Label->SetText(FText::FromString(DisplayName));
-				Label->SetTextRenderColor(FColor(255, 255, 255));
-				Label->SetHorizontalAlignment(EHTA_Center);
-				Label->SetVerticalAlignment(EVRTA_TextCenter);
-				// Shrink long names so neighboring labels stay readable.
-				Label->SetWorldSize(FMath::Clamp(480.0f / static_cast<float>(FMath::Max(1, DisplayName.Len())), 16.0f, 34.0f));
-				Label->RegisterComponent();
-				LabeledComponents.Add(Label);
+				LabeledBox->SetActorScale3D(FVector(BoxScale));
+				// The label is attached to the scaled mesh root, so compensate for the actor scale.
+				LabeledBox->Configure(CubeMesh, GetColorMaterial(Index), DisplayName, (BoxHalfHeight + LabelHeightOffset) / BoxScale);
+				UGameplayStatics::FinishSpawningActor(LabeledBox, SpawnTransform);
+				LabeledBoxes.Add(LabeledBox);
 			}
 		}
 	}
@@ -248,15 +283,14 @@ void AMcpShowcaseEnvironment::BuildLabeledScene(const TArray<FMcpShowcaseEntry>&
 
 void AMcpShowcaseEnvironment::ClearLabeledScene()
 {
-	for (USceneComponent* Component : LabeledComponents)
+	for (const TObjectPtr<AMcpLabeledBox>& Box : LabeledBoxes)
 	{
-		if (IsValid(Component))
+		if (IsValid(Box))
 		{
-			RemoveInstanceComponent(Component);
-			Component->DestroyComponent();
+			Box->Destroy();
 		}
 	}
-	LabeledComponents.Reset();
+	LabeledBoxes.Reset();
 	LabeledBoxCount = 0;
 }
 

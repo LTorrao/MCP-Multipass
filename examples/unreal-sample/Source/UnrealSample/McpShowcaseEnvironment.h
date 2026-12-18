@@ -12,6 +12,27 @@ class UMaterialInterface;
 class USceneComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UTextRenderComponent;
+
+/** One pushable physics box with a name label attached above it (label follows the box). */
+UCLASS()
+class UNREALSAMPLE_API AMcpLabeledBox : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AMcpLabeledBox();
+
+	/** Configures the box after spawning: mesh, color, label text. */
+	void Configure(UStaticMesh* Mesh, UMaterialInterface* Material, const FString& DisplayName, float LabelHeight);
+
+private:
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> MeshRoot;
+
+	UPROPERTY()
+	TObjectPtr<UTextRenderComponent> Label;
+};
 
 /** One labeled showcase entry: a colored box with its name floating above it. */
 USTRUCT(BlueprintType)
@@ -28,7 +49,7 @@ struct FMcpShowcaseEntry
 
 /**
  * Code-generated showcase scene built at BeginPlay: a large floor, directional + point
- * lights, and one static colored box with a floating text label per news-feed entry
+ * lights, and one pushable physics box with a floating text label per news-feed entry
  * (rebuilt whenever the feed updates). Uses only engine basic-shape meshes and is safe
  * under -nullrhi.
  */
@@ -61,7 +82,6 @@ private:
 	UStaticMeshComponent* AddBox(const FVector& Location, const FVector& Scale, int32 ColorIndex, bool bMovable);
 	UMaterialInterface* GetColorMaterial(int32 ColorIndex);
 	UMaterialInterface* GetFloorMaterial();
-
 	UFUNCTION()
 	void HandleFeedUpdated(bool bSuccess, FString Message);
 
@@ -83,8 +103,9 @@ private:
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> FloorMaterial;
 
+	/** Spawned labeled boxes; each is its own actor so physics and the label move together. */
 	UPROPERTY()
-	TArray<TObjectPtr<USceneComponent>> LabeledComponents;
+	TArray<TObjectPtr<class AMcpLabeledBox>> LabeledBoxes;
 
 	TWeakObjectPtr<AMcpNewsFeedActor> FeedActor;
 	int32 LabeledBoxCount = 0;

@@ -208,6 +208,9 @@ async function startWebSample(vaultDir: string, env: Record<string, string> = {}
     WEB_SAMPLE_VAULT_DIR: vaultDir,
     LOCAL_MCP_PORT: String(localPort),
     LOCAL_MCP_URL: "",
+    // Keep the existing Gmail assertions focused: nothing may auto-spawn the
+    // real Mastodon MCP server on the default port during these tests.
+    MASTODON_MCP_URL: "https://mastodon.invalid/mcp",
     ...env,
   });
 }

@@ -375,6 +375,7 @@ test("security: web sample API responses never return token values", async () =>
   const web = await startSpawnedServer(webSampleServerPath, {
     WEB_SAMPLE_DISABLE_DOTENV: "1",
     WEB_SAMPLE_VAULT_DIR: vaultDir,
+    MASTODON_MCP_URL: "https://mastodon.invalid/mcp",
   });
   try {
     const vault = new TokenVault({

@@ -17,6 +17,7 @@ import {
   renderGmailInboxPage,
   renderHomePage,
   renderMailPage,
+  renderMastodonPostPage,
   renderNotFoundPage,
   renderPostPage,
   submitFeedback,
@@ -30,6 +31,17 @@ import {
   loadGmailMessage,
   publicGmailError,
 } from "./gmail.ts";
+import {
+  ensureMastodonConnection,
+  fetchMastodonOauthClient,
+  isMastodonAuthFailure,
+  loadMastodonHomeState,
+  loadMastodonPost,
+  mastodonCallbackUrl,
+  publicMastodonError,
+  MASTODON_CONNECTION_ID,
+} from "./mastodon.ts";
+import { resolveMastodonMcpUrl } from "./mastodon-mcp.ts";
 import { resolveLocalMcpUrl } from "./local-mcp.ts";
 
 export interface WebSampleOptions {
@@ -221,12 +233,65 @@ export class WebSampleApp {
 
       if (method === "GET" && url.pathname === "/") {
         const gmail = await loadGmailHomeState(this);
+        const mastodon = await loadMastodonHomeState(this);
         if (gmail?.connected) {
           htmlResponse(res, 200, renderGmailInboxPage(gmail));
           return;
         }
         const listing = await loadBlogPosts(this);
-        htmlResponse(res, 200, renderHomePage(listing, gmail));
+        htmlResponse(res, 200, renderHomePage(listing, gmail, mastodon));
+        return;
+      }
+
+      if (method === "GET" && url.pathname.startsWith("/status/")) {
+        let id = "";
+        try {
+          id = decodeURIComponent(url.pathname.slice("/status/".length));
+        } catch {
+          htmlResponse(res, 404, renderErrorPage(404, "No Mastodon post with that id."));
+          return;
+        }
+        if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) {
+          htmlResponse(res, 404, renderErrorPage(404, "No Mastodon post with that id."));
+          return;
+        }
+        const connection = await ensureMastodonConnection(this);
+        if (!connection.connected || connection.connectionId === null) {
+          htmlResponse(
+            res,
+            404,
+            renderErrorPage(404, "Mastodon is not connected. Return home and sign in with Mastodon."),
+          );
+          return;
+        }
+        try {
+          const post = await loadMastodonPost(this, connection.connectionId, id);
+          if (!post) {
+            htmlResponse(res, 404, renderErrorPage(404, "No Mastodon post with that id."));
+            return;
+          }
+          htmlResponse(res, 200, renderMastodonPostPage(post));
+        } catch (error) {
+          const authFailure = isMastodonAuthFailure(error);
+          if (authFailure) {
+            try {
+              await this.multipass.disconnect(connection.connectionId);
+            } catch {
+              // Best effort: the connection is unusable either way.
+            }
+            this.metadata.delete(connection.connectionId);
+            try {
+              await this.vault.deleteTokens(MASTODON_CONNECTION_ID);
+            } catch {
+              // Best effort cleanup.
+            }
+          }
+          htmlResponse(
+            res,
+            authFailure ? 401 : 502,
+            renderErrorPage(authFailure ? 401 : 502, publicMastodonError(error)),
+          );
+        }
         return;
       }
 
@@ -528,11 +593,25 @@ export class WebSampleApp {
           profile: "gmail",
           configured: isGmailConfigured(this.env),
         },
+        {
+          id: "mastodon",
+          label: "Mastodon",
+          kind: "profile",
+          profile: "mastodon",
+          configured: true,
+        },
       ],
     };
   }
 
-  async _connect(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  async _connect(
+    body: Record<string, unknown>,
+    overrides: { label?: string; callbackUrl?: string } = {},
+  ): Promise<Record<string, unknown>> {
+    const profile = typeof body.profile === "string" ? body.profile.trim() : "";
+    if (profile === MASTODON_CONNECTION_ID) {
+      return await this._connectMastodon(body);
+    }
     const target = buildTarget(body);
     const attemptId = randomUUID();
     let settleAuthorize: ((info: { authorizationUrl: string }) => void) | null = null;
@@ -546,15 +625,17 @@ export class WebSampleApp {
     }
     if (Array.isArray(body.scopes)) options.scopes = body.scopes.map((scope) => String(scope));
     if (typeof body.resource === "string" && body.resource.trim().length > 0) options.resource = body.resource.trim();
+    if (overrides.callbackUrl !== undefined) options.callbackUrl = overrides.callbackUrl;
     const client = buildClient(body);
     if (client) options.client = client;
 
     const label =
-      typeof body.profile === "string" && body.profile.trim().length > 0
+      overrides.label ??
+      (typeof body.profile === "string" && body.profile.trim().length > 0
         ? body.profile.trim()
         : typeof body.url === "string" && body.url.trim().length > 0
           ? body.url.trim()
-          : "connection";
+          : "connection");
 
     options.authorize = async (authorizationUrl: string) => {
       this.attempts.set(attemptId, {
@@ -617,6 +698,39 @@ export class WebSampleApp {
       connectionId: outcome.connectionId,
       connection: await this._describeConnection(outcome.connectionId),
     };
+  }
+
+  /**
+   * Mastodon preset connect: fetches the pre-registered OAuth client from the
+   * local Mastodon MCP server and connects through the generic flow with a
+   * fixed connection id and the Mastodon callback URL. Failures never echo raw
+   * upstream text or client secrets.
+   */
+  async _connectMastodon(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const mcpUrl = resolveMastodonMcpUrl(this.env);
+    let client: { clientId: string; clientSecret: string; scopes: string[] };
+    try {
+      client = await fetchMastodonOauthClient(this);
+    } catch (error) {
+      throw new HttpError(502, publicMastodonError(error));
+    }
+    return await this._connect(
+      {
+        ...body,
+        profile: "",
+        url: mcpUrl,
+        name: "Mastodon",
+        scopes: client.scopes,
+        registration: "pre-registered",
+        clientId: client.clientId,
+        clientSecret: client.clientSecret,
+        connectionId: MASTODON_CONNECTION_ID,
+      },
+      {
+        label: "Mastodon",
+        callbackUrl: mastodonCallbackUrl(this.env),
+      },
+    );
   }
 
   async _tokenStatus(connectionId: string): Promise<TokenStatus> {

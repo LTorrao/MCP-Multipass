@@ -50,6 +50,9 @@ async function startWebSample(vaultDir: string, env: Record<string, string> = {}
   return await startSpawnedServer(webSampleServerPath, {
     WEB_SAMPLE_DISABLE_DOTENV: "1",
     WEB_SAMPLE_VAULT_DIR: vaultDir,
+    // Nothing may auto-spawn the real Mastodon MCP server on the default port
+    // during these tests; Mastodon has its own test file.
+    MASTODON_MCP_URL: "https://mastodon.invalid/mcp",
     ...env,
   });
 }

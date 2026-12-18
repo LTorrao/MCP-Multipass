@@ -6,6 +6,7 @@ import { isSea } from "node:sea";
 import { fileURLToPath } from "node:url";
 import { createWebSampleApp } from "./app.ts";
 import { ensureGmailMcpServer } from "./gmail-mcp.ts";
+import { ensureMastodonMcpServer } from "./mastodon-mcp.ts";
 import { ensureLocalMcpServer } from "./local-mcp.ts";
 import type { ManagedLocalMcpServer } from "./local-mcp.ts";
 
@@ -128,6 +129,16 @@ async function main(): Promise<void> {
     );
   }
 
+  let mastodonServer: ManagedLocalMcpServer | null = null;
+  try {
+    mastodonServer = await ensureMastodonMcpServer(env);
+  } catch (error) {
+    console.error(
+      "Failed to auto-start the Mastodon MCP server:",
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+
   const server = createServer((req, res) => {
     app.handle(req, res).catch((error) => {
       console.error("Unhandled request error:", error);
@@ -151,6 +162,7 @@ async function main(): Promise<void> {
   async function shutdown(): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
+    if (mastodonServer) await mastodonServer.stop();
     if (gmailServer) await gmailServer.stop();
     if (localServer) await localServer.stop();
     server.close(() => process.exit(0));
@@ -160,6 +172,7 @@ async function main(): Promise<void> {
   process.on("SIGTERM", () => void shutdown());
   process.on("SIGINT", () => void shutdown());
   process.on("exit", () => {
+    if (mastodonServer) void mastodonServer.stop();
     if (gmailServer) void gmailServer.stop();
     if (localServer) void localServer.stop();
   });

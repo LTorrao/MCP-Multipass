@@ -34,12 +34,38 @@ export interface GmailHomeState {
   error?: string;
 }
 
+export interface MastodonPostSummary {
+  id: string;
+  author: string;
+  createdAt: string;
+  url: string;
+  snippet: string;
+}
+
+export interface MastodonPost {
+  id: string;
+  author: string;
+  createdAt: string;
+  url: string;
+  text: string;
+}
+
+export interface MastodonHomeState {
+  configured: boolean;
+  connected: boolean;
+  posts: MastodonPostSummary[];
+  error?: string;
+}
+
 export interface BlogHost {
   env: Record<string, string | undefined>;
   metadata: Map<string, { id: string; label: string; connectedAt: number }>;
   vault: TokenVault;
   multipass: Multipass;
-  _connect(body: Record<string, unknown>): Promise<Record<string, unknown>>;
+  _connect(
+    body: Record<string, unknown>,
+    overrides?: { label?: string; callbackUrl?: string },
+  ): Promise<Record<string, unknown>>;
 }
 
 export interface BlogListing {
@@ -396,7 +422,56 @@ function renderGmailInboxSection(gmail: GmailHomeState): string {
       </section>`;
 }
 
-export function renderHomePage(listing: BlogListing, gmail: GmailHomeState | null = null): string {
+export function renderMastodonSignInSection(mastodon: MastodonHomeState): string {
+  if (!mastodon.configured) {
+    return `<section class="mail-section" id="mastodon-section" aria-label="Mastodon">
+        <h2>Mastodon</h2>
+        <p class="hint">Mastodon is not configured on this server.</p>
+      </section>`;
+  }
+  const error = mastodon.error
+    ? `\n        <p class="notice">Mastodon is unavailable (${escapeHtml(mastodon.error)}). Sign in again to reconnect.</p>`
+    : "";
+  return `<section class="mail-section" id="mastodon-section" aria-label="Mastodon">
+        <h2>Mastodon</h2>
+        <p class="hint">Sign in with your Mastodon account to read your 30 most recent posts here.</p>${error}
+        <button id="mastodon-signin" type="button">Sign in with Mastodon</button>
+        <p id="mastodon-status" class="message" aria-live="polite"></p>
+      </section>`;
+}
+
+export function renderMastodonPostsSection(mastodon: MastodonHomeState): string {
+  const items =
+    mastodon.posts.length === 0
+      ? `\n        <p class="hint">Your account has no posts to show.</p>`
+      : `\n        <ul class="mail-list">${mastodon.posts
+          .map(
+            (post) => `\n          <li class="mail-item">
+            <h3 class="mail-subject"><a href="/status/${encodeURIComponent(post.id)}">${escapeHtml(post.author || "Mastodon post")}</a></h3>
+            ${post.createdAt ? `<p class="mail-meta"><time datetime="${escapeHtml(post.createdAt)}">${escapeHtml(post.createdAt)}</time></p>` : ""}
+            <p class="mail-snippet">${escapeHtml(post.snippet)}</p>
+          </li>`,
+          )
+          .join("")}
+        </ul>`;
+  return `<section class="mail-section" id="mastodon-section" aria-label="Mastodon posts">
+        <div class="mail-header">
+          <h2>Mastodon</h2>
+          <button id="mastodon-signout" type="button">Sign out</button>
+        </div>
+        <p id="mastodon-status" class="message" aria-live="polite"></p>${items}
+      </section>`;
+}
+
+function renderMastodonHomeSection(mastodon: MastodonHomeState): string {
+  return mastodon.connected ? renderMastodonPostsSection(mastodon) : renderMastodonSignInSection(mastodon);
+}
+
+export function renderHomePage(
+  listing: BlogListing,
+  gmail: GmailHomeState | null = null,
+  mastodon: MastodonHomeState | null = null,
+): string {
   const notice = listing.notice
     ? `\n      <aside class="notice">${escapeHtml(listing.notice)}</aside>`
     : "";
@@ -413,13 +488,36 @@ export function renderHomePage(listing: BlogListing, gmail: GmailHomeState | nul
           )
           .join("");
   const gmailSection = gmail ? `\n      ${renderGmailSignInSection(gmail)}` : "";
+  const mastodonSection = mastodon ? `\n      ${renderMastodonHomeSection(mastodon)}` : "";
   const body = `      <section class="blog-intro">
         <h1>Notes on connecting ordinary software</h1>
         <p>This blog is a normal website whose content is loaded over MCP from ${escapeHtml(sourceLabel(listing.source))}.</p>
-      </section>${gmailSection}${notice}
+      </section>${gmailSection}${mastodonSection}${notice}
       <section class="post-list" aria-label="Posts">${posts}
       </section>`;
-  return layout("Home", body, gmail !== null);
+  return layout("Home", body, gmail !== null || mastodon !== null);
+}
+
+export function renderMastodonPostPage(post: MastodonPost): string {
+  const paragraphs = post.text
+    .split(/\r?\n\r?\n/)
+    .map((chunk) => chunk.trim())
+    .filter((chunk) => chunk.length > 0)
+    .map((chunk) => `<p>${escapeHtml(chunk).replace(/\r?\n/g, "<br />")}</p>`)
+    .join("\n");
+  const external = post.url
+    ? `\n        <p class="hint"><a href="${escapeHtml(post.url)}" target="_blank" rel="noopener noreferrer">View the original post</a></p>`
+    : "";
+  const heading = post.author ? `Post by ${escapeHtml(post.author)}` : "Mastodon post";
+  const body = `      <article class="post mail-message">
+        <p class="back-link"><a href="/">&larr; Back to your posts</a></p>
+        <h1>${heading}</h1>
+        <p class="mail-meta">${post.createdAt ? `<time datetime="${escapeHtml(post.createdAt)}">${escapeHtml(post.createdAt)}</time>` : ""}</p>
+        <div class="post-body">
+${paragraphs || "<p></p>"}
+        </div>${external}
+      </article>`;
+  return layout("Mastodon post", body);
 }
 
 export function renderGmailInboxPage(gmail: GmailHomeState): string {

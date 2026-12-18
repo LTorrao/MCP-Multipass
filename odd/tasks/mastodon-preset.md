@@ -12,13 +12,15 @@ Goal: replace the Google-blocked "judges connect their own Gmail" story with a j
 
 ## Tasks
 
-- M1 — SDK per-connection `callbackUrl` option + unit test. Surfaces: `packages/sdk-js/`. Route: inline. Commit: feat(sdk-js): per-connection callback url option
-- M2 — Mastodon MCP server mode + tests. Surfaces: `examples/custom-mcp-server/`. Route: worker. Commit: feat(custom-mcp-server): mastodon MCP server mode
-- M3 — Web sample Mastodon preset, home 30-post list, post page, server auto-start + tests. Surfaces: `examples/web-sample/`. Route: worker. Commit: feat(web-sample): mastodon login and recent posts
-- M4 — Docs, env template, full suite verification + live sign-in check with the user's Mastodon account. Route: inline. Commit: docs(web-sample): mastodon preset setup
+- M1 — SDK per-connection `callbackUrl` option + unit test. Surfaces: `packages/sdk-js/`. Route: inline. Commit: 5b6243e `feat(sdk-js): per-connection callback url option`
+- M2 — Mastodon MCP server mode + tests. Surfaces: `examples/custom-mcp-server/`. Route: worker. Commit: c8c3ce3 `feat(custom-mcp-server): mastodon MCP server mode`
+- M3 — Web sample Mastodon preset, home 30-post list, post page, server auto-start + tests. Surfaces: `examples/web-sample/`. Route: worker. Commit: 5b6d5bc `feat(web-sample): mastodon login and recent posts`
+- M4 — Docs, env template, full suite verification + live sign-in check with the user's Mastodon account. Route: inline. Commit: pending
 
 ## Log
 
 L1 — User request (verbatim): "lets go with Mastodon, please" after asking "ok, what if we use facebook instead, and it would list my 30 more recent posts? (instead of Gmail and emails)? Or do you suggest an alternative for our web sample?".
 L2 — Exploration evidence: `mastodon.social/.well-known/oauth-authorization-server` live returns issuer/authorization_endpoint/token_endpoint, `code_challenge_methods_supported: ["S256"]`, `token_endpoint_auth_methods_supported: ["client_secret_basic","client_secret_post"]`, scopes incl. `read:statuses`/`read:accounts`, and non-standard `app_registration_endpoint: https://mastodon.social/api/v1/apps` (no `registration_endpoint`). Mastodon docs confirm no RFC 7591 DCR; app registration is `POST /api/v1/apps`. Explorer report: object profiles pass through `resolveProfile` unchanged; token exchange uses client_secret_post + PKCE S256; loopback callback port defaults ephemeral via `startLoopbackCallbackServer` port 0, override `WEB_SAMPLE_CALLBACK_URL` validated in `sdk-js._resolveCallbackPort`; `gmail-mcp.ts` auto-start pattern to mirror; test fixture pattern `startFakeGmailMcpServer`/`seedGmailTokens`.
 L3 — Design decision: no provider-specific code in the SDK. The local Mastodon MCP server performs the Mastodon app registration and exposes the pre-registered client on loopback `/oauth-client`; the web sample builds an object profile at connect time. Only generic SDK addition is per-connection `callbackUrl` (M1), needed because Mastodon validates exact redirect URIs.
+L4 — M1 evidence: RED observed on `node --test packages/sdk-js/test/sdk.test.ts` (authorization URL used an ephemeral port instead of the fixed `callbackUrl`); after the option was added, 3/3 pass. M2 evidence (worker): RED `ERR_MODULE_NOT_FOUND` for `mastodon-server.ts`, GREEN 13/13; Gmail server tests preserved 24/24. M3 evidence (worker): RED 8 failed/1 passed on `mastodon.test.ts`; GREEN 9/9; full web suite 22/22 (13 existing preserved). Smoke script profile assertion updated to include `gmail` and `mastodon` (`github,gmail,local-custom,mastodon,notion`) and Mastodon auto-start disabled in smoke and security test env; smoke PASS, web tests 22/22.
+L5 — Open follow-up: live presenter sign-in check with the user's Mastodon account (M4) and the v0.1.3 standalone web package release (explicit user go required).

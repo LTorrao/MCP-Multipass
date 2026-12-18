@@ -10,6 +10,7 @@ Plugins/MCPMultipass/      # canonical plugin source (MCPMultipass.uplugin, Sour
 Config/DefaultEngine.ini
 Config/DefaultGame.ini
 Config/DefaultInput.ini                 # legacy movement/look bindings for the showcase pawn
+Content/Characters/Mannequins/          # Unreal mannequin mesh, materials, textures, ABP_Unarmed, anims
 Source/
   UnrealSample.Target.cs
   UnrealSampleEditor.Target.cs
@@ -137,7 +138,7 @@ For the packaged build, only the public client ID needs to be present in `Config
    - `Backspace` - go back to the feed list
    - `R` - refresh the feed (`posts_list` or the discovered repository listing tool)
 
-The scene behind the HUD is generated in C++ at begin play (no imported assets, no editor-time map changes): a large floor, a grid/stack of physics-enabled cubes in varied colors that the player can push around, and directional + point lights. The `Main` map stays the persistent level. Movement uses legacy axis/action bindings in `Config/DefaultInput.ini` on keys that do not overlap the HUD keys; the HUD still polls its keys from the player controller, so it needs no input assets or UMG widgets (UMG via C++ was judged disproportionate for a demo feed). Mouse capture is game-only so mouse-look works and HUD key polling continues to receive key state.
+The scene behind the HUD is generated in C++ at begin play (no editor-time map changes): the player pawn is the real Unreal mannequin (`SKM_Manny_Simple` with the `ABP_Unarmed` idle/walk/run animation blueprint, cooked from `Content/Characters/Mannequins/`), and `AMcpShowcaseEnvironment` builds a large floor, directional + point lights, and one static colored box per feed entry arranged in a walkable grid, each with the entry's name as floating text above it (repository names in Repositories mode, post titles in Posts mode). The environment rebuilds the grid whenever the feed updates (after connect/device-flow authorization and after `R` refresh), shows only the floor and lights when the feed is empty, and caps the grid at the first 100 entries with a log note. The `Main` map stays the persistent level. Movement uses legacy axis/action bindings in `Config/DefaultInput.ini` on keys that do not overlap the HUD keys; the HUD still polls its keys from the player controller, so it needs no input assets or UMG widgets (UMG via C++ was judged disproportionate for a demo feed). Mouse capture is game-only so mouse-look works and HUD key polling continues to receive key state.
 
 ### Blueprint API (`AMcpNewsFeedActor`)
 
@@ -212,6 +213,7 @@ Expected device-flow lines include `MCP DEVICE FLOW: user_code=WDJB-MJHT verific
 
 The plugin is now under `Plugins/MCPMultipass` and is included in packaged builds. The in-game news feed (game mode + HUD + feed actor) ships with the game: the packaged exe shows the feed on the default map and honors `-mcpnewsurl=<url>` and `-mcpfeedmode=posts|repos`. The archive also contains `McpServer/mcp-server.exe`, which the game auto-spawns for the default local URL (see above).
 
+- `Content/Characters/Mannequins/` is listed under `DirectoriesToAlwaysCook` in `Config/DefaultGame.ini` so the mannequin mesh and animation assets are included in packaged builds even though they are referenced only from C++.
 - Repositories mode in the packaged build uses the GitHub profile (`https://api.githubcopilot.com/mcp/`) with the OAuth 2.0 Device Authorization Grant and a public client ID from `Config/DefaultGame.ini` or `-mcpclientid=`. No client secret or runtime environment variable is needed; never embed a secret in the package. Tokens are stored in the per-user encrypted vault (`~/.mcp-multipass/vault.json`), not in the package.
 
 Packaging command used for the release archive:

@@ -5,10 +5,13 @@
 #include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/TextRenderComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "McpNewsFeedActor.h"
 #include "Misc/App.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -23,6 +26,12 @@ namespace
 		FLinearColor(0.85f, 0.45f, 0.20f)
 	};
 	constexpr int32 NumPaletteColors = UE_ARRAY_COUNT(ShowcasePalette);
+	constexpr int32 MaxLabeledBoxes = 100;
+	constexpr float BoxScale = 0.8f;          // 80 cm cube
+	constexpr float BoxHalfHeight = 40.0f;    // BoxScale * 100 cm / 2
+	constexpr float CellSpacing = 200.0f;     // center-to-center, walkable gaps
+	constexpr float GridStartX = 350.0f;      // first row in front of the player spawn
+	constexpr float LabelHeightOffset = 60.0f; // above the top face
 }
 
 AMcpShowcaseEnvironment::AMcpShowcaseEnvironment()
@@ -55,16 +64,64 @@ AMcpShowcaseEnvironment::AMcpShowcaseEnvironment()
 void AMcpShowcaseEnvironment::BeginPlay()
 {
 	Super::BeginPlay();
-	BuildScene();
+	BuildBaseScene();
+
+	if (UWorld* World = GetWorld())
+	{
+		for (TActorIterator<AMcpNewsFeedActor> It(World); It; ++It)
+		{
+			FeedActor = *It;
+			break;
+		}
+	}
+	if (AMcpNewsFeedActor* Feed = FeedActor.Get())
+	{
+		Feed->OnFeedUpdated.AddDynamic(this, &AMcpShowcaseEnvironment::HandleFeedUpdated);
+	}
+	// Build from whatever entries exist now (empty feed leaves only floor and lights).
+	RebuildFromFeed();
 }
 
-void AMcpShowcaseEnvironment::BuildScene()
+void AMcpShowcaseEnvironment::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (bSceneBuilt)
+	if (AMcpNewsFeedActor* Feed = FeedActor.Get())
+	{
+		Feed->OnFeedUpdated.RemoveDynamic(this, &AMcpShowcaseEnvironment::HandleFeedUpdated);
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void AMcpShowcaseEnvironment::HandleFeedUpdated(bool bSuccess, FString Message)
+{
+	RebuildFromFeed();
+}
+
+void AMcpShowcaseEnvironment::RebuildFromFeed()
+{
+	TArray<FMcpShowcaseEntry> Entries;
+	if (const AMcpNewsFeedActor* Feed = FeedActor.Get())
+	{
+		const int32 NumEntries = Feed->GetPostCount();
+		Entries.Reserve(FMath::Min(NumEntries, MaxLabeledBoxes));
+		for (int32 Index = 0; Index < NumEntries; ++Index)
+		{
+			const FMcpNewsPost Post = Feed->GetPost(Index);
+			FMcpShowcaseEntry Entry;
+			Entry.Name = Post.Title.IsEmpty() ? Post.Id : Post.Title;
+			Entry.Description = Post.Summary;
+			Entries.Add(MoveTemp(Entry));
+		}
+	}
+	BuildLabeledScene(Entries);
+}
+
+void AMcpShowcaseEnvironment::BuildBaseScene()
+{
+	if (bBaseSceneBuilt)
 	{
 		return;
 	}
-	bSceneBuilt = true;
+	bBaseSceneBuilt = true;
 
 	if (!CubeMesh)
 	{
@@ -73,30 +130,7 @@ void AMcpShowcaseEnvironment::BuildScene()
 	}
 
 	// Floor: scaled engine cube, top surface at Z = 0, solid collision.
-	AddBox(FVector(0.0f, 0.0f, -50.0f), FVector(80.0f, 80.0f, 1.0f), -1, false, false);
-
-	// Grid of physics-enabled cubes the player can push around.
-	constexpr int32 GridX = 5;
-	constexpr int32 GridY = 4;
-	constexpr float CubeSize = 0.5f; // 50 cm
-	for (int32 ix = 0; ix < GridX; ++ix)
-	{
-		for (int32 iy = 0; iy < GridY; ++iy)
-		{
-			const FVector Location(350.0f + ix * 115.0f, -180.0f + iy * 115.0f, 30.0f);
-			AddBox(Location, FVector(CubeSize), ix + iy, true, true);
-		}
-	}
-
-	// A smaller second stack layer on top of some grid cubes for visual depth.
-	for (int32 ix = 1; ix < GridX - 1; ++ix)
-	{
-		for (int32 iy = 1; iy < GridY - 1; ++iy)
-		{
-			const FVector Location(350.0f + ix * 115.0f, -180.0f + iy * 115.0f, 85.0f);
-			AddBox(Location, FVector(CubeSize), ix + iy + 3, true, true);
-		}
-	}
+	AddBox(FVector(0.0f, 0.0f, -50.0f), FVector(80.0f, 80.0f, 1.0f), -1, false);
 
 	// Sun-style directional light for overall readability.
 	if (UWorld* World = GetWorld())
@@ -113,7 +147,7 @@ void AMcpShowcaseEnvironment::BuildScene()
 		}
 	}
 
-	// Point lights over the cube area and near the player spawn.
+	// Point lights over the grid area and near the player spawn.
 	struct FPointLightSpec
 	{
 		FVector Location;
@@ -123,7 +157,7 @@ void AMcpShowcaseEnvironment::BuildScene()
 	};
 	const FPointLightSpec PointLights[] = {
 		{ FVector(350.0f, 0.0f, 450.0f), FLinearColor(1.0f, 0.92f, 0.80f), 4000.0f, 2200.0f },
-		{ FVector(750.0f, -250.0f, 350.0f), FLinearColor(0.55f, 0.75f, 1.0f), 2500.0f, 1800.0f },
+		{ FVector(900.0f, -400.0f, 350.0f), FLinearColor(0.55f, 0.75f, 1.0f), 2500.0f, 1800.0f },
 		{ FVector(100.0f, 250.0f, 350.0f), FLinearColor(1.0f, 0.65f, 0.45f), 2500.0f, 1800.0f }
 	};
 	for (const FPointLightSpec& Spec : PointLights)
@@ -142,7 +176,91 @@ void AMcpShowcaseEnvironment::BuildScene()
 	}
 }
 
-UStaticMeshComponent* AMcpShowcaseEnvironment::AddBox(const FVector& Location, const FVector& Scale, int32 ColorIndex, bool bPhysics, bool bMovable)
+void AMcpShowcaseEnvironment::BuildLabeledScene(const TArray<FMcpShowcaseEntry>& Entries)
+{
+	ClearLabeledScene();
+
+	if (!CubeMesh)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("MCP SHOWCASE: /Engine/BasicShapes/Cube unavailable; cannot build labeled boxes."));
+		return;
+	}
+
+	const int32 TotalEntries = Entries.Num();
+	const int32 BoxCount = FMath::Min(TotalEntries, MaxLabeledBoxes);
+	if (TotalEntries > MaxLabeledBoxes)
+	{
+		UE_LOG(LogTemp, Display, TEXT("MCP SHOWCASE: feed has %d entries; capping the scene at %d labeled boxes."), TotalEntries, MaxLabeledBoxes);
+	}
+
+	if (BoxCount > 0)
+	{
+		// Clean static grid in front of the player: rows along +X, columns centered on Y.
+		const int32 Columns = BoxCount <= 5
+			? BoxCount
+			: FMath::Clamp(FMath::CeilToInt(FMath::Sqrt(static_cast<float>(BoxCount))), 1, 10);
+		const int32 Rows = FMath::DivideAndRoundUp(BoxCount, Columns);
+		const float StartY = -0.5f * static_cast<float>(Columns - 1) * CellSpacing;
+
+		for (int32 Index = 0; Index < BoxCount; ++Index)
+		{
+			const int32 Row = Index / Columns;
+			const int32 Column = Index % Columns;
+			const FVector BoxLocation(
+				GridStartX + Row * CellSpacing,
+				StartY + Column * CellSpacing,
+				BoxHalfHeight);
+
+			UStaticMeshComponent* Box = AddBox(BoxLocation, FVector(BoxScale), Index, false);
+			if (Box)
+			{
+				LabeledComponents.Add(Box);
+			}
+
+			const FString DisplayName = Entries[Index].Name.IsEmpty()
+				? FString::Printf(TEXT("Entry %d"), Index + 1)
+				: Entries[Index].Name;
+
+			UTextRenderComponent* Label = NewObject<UTextRenderComponent>(this);
+			if (Label)
+			{
+				Label->SetMobility(EComponentMobility::Movable);
+				AddInstanceComponent(Label);
+				Label->SetupAttachment(SceneRoot);
+				Label->SetRelativeLocation(BoxLocation + FVector(0.0f, 0.0f, BoxHalfHeight + LabelHeightOffset));
+				// Face the player spawn side (-X) so labels read from the approach.
+				Label->SetRelativeRotation(FRotator(0.0f, 180.0f, 0.0f));
+				Label->SetText(FText::FromString(DisplayName));
+				Label->SetTextRenderColor(FColor(255, 255, 255));
+				Label->SetHorizontalAlignment(EHTA_Center);
+				Label->SetVerticalAlignment(EVRTA_TextCenter);
+				// Shrink long names so neighboring labels stay readable.
+				Label->SetWorldSize(FMath::Clamp(480.0f / static_cast<float>(FMath::Max(1, DisplayName.Len())), 16.0f, 34.0f));
+				Label->RegisterComponent();
+				LabeledComponents.Add(Label);
+			}
+		}
+	}
+
+	LabeledBoxCount = BoxCount;
+	UE_LOG(LogTemp, Display, TEXT("MCP SHOWCASE: built %d labeled boxes"), LabeledBoxCount);
+}
+
+void AMcpShowcaseEnvironment::ClearLabeledScene()
+{
+	for (USceneComponent* Component : LabeledComponents)
+	{
+		if (IsValid(Component))
+		{
+			RemoveInstanceComponent(Component);
+			Component->DestroyComponent();
+		}
+	}
+	LabeledComponents.Reset();
+	LabeledBoxCount = 0;
+}
+
+UStaticMeshComponent* AMcpShowcaseEnvironment::AddBox(const FVector& Location, const FVector& Scale, int32 ColorIndex, bool bMovable)
 {
 	UStaticMeshComponent* Box = NewObject<UStaticMeshComponent>(this);
 	if (!Box)
@@ -156,7 +274,7 @@ UStaticMeshComponent* AMcpShowcaseEnvironment::AddBox(const FVector& Location, c
 	Box->SetStaticMesh(CubeMesh);
 	Box->SetRelativeLocation(Location);
 	Box->SetRelativeScale3D(Scale);
-	Box->SetCollisionProfileName(bPhysics ? TEXT("PhysicsActor") : TEXT("BlockAll"));
+	Box->SetCollisionProfileName(TEXT("BlockAll"));
 
 	if (ColorIndex >= 0)
 	{
@@ -175,13 +293,6 @@ UStaticMeshComponent* AMcpShowcaseEnvironment::AddBox(const FVector& Location, c
 	}
 
 	Box->RegisterComponent();
-
-	if (bPhysics)
-	{
-		Box->SetSimulatePhysics(true);
-		Box->SetEnableGravity(true);
-	}
-
 	return Box;
 }
 

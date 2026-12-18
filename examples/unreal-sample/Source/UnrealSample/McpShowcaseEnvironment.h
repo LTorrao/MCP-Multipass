@@ -6,16 +6,31 @@
 #include "GameFramework/Actor.h"
 #include "McpShowcaseEnvironment.generated.h"
 
+class AMcpNewsFeedActor;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class USceneComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 
+/** One labeled showcase entry: a colored box with its name floating above it. */
+USTRUCT(BlueprintType)
+struct FMcpShowcaseEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MCP Showcase")
+	FString Name;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MCP Showcase")
+	FString Description;
+};
+
 /**
- * Code-generated showcase scene built at BeginPlay: a large floor, a grid/stack of
- * physics-enabled cubes with color variation, and directional + point lights.
- * Uses only engine basic-shape meshes (no imported assets) and is safe under -nullrhi.
+ * Code-generated showcase scene built at BeginPlay: a large floor, directional + point
+ * lights, and one static colored box with a floating text label per news-feed entry
+ * (rebuilt whenever the feed updates). Uses only engine basic-shape meshes and is safe
+ * under -nullrhi.
  */
 UCLASS()
 class UNREALSAMPLE_API AMcpShowcaseEnvironment : public AActor
@@ -25,14 +40,30 @@ class UNREALSAMPLE_API AMcpShowcaseEnvironment : public AActor
 public:
 	AMcpShowcaseEnvironment();
 
+	/** Rebuilds the labeled-box grid from a list of entries (capped at 100 boxes). */
+	UFUNCTION(BlueprintCallable, Category = "MCP Showcase")
+	void BuildLabeledScene(const TArray<FMcpShowcaseEntry>& Entries);
+
+	/** Removes all labeled boxes and labels, leaving the floor and lights. */
+	UFUNCTION(BlueprintCallable, Category = "MCP Showcase")
+	void ClearLabeledScene();
+
+	UFUNCTION(BlueprintPure, Category = "MCP Showcase")
+	int32 GetLabeledBoxCount() const { return LabeledBoxCount; }
+
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
-	void BuildScene();
-	UStaticMeshComponent* AddBox(const FVector& Location, const FVector& Scale, int32 ColorIndex, bool bPhysics, bool bMovable);
+	void BuildBaseScene();
+	void RebuildFromFeed();
+	UStaticMeshComponent* AddBox(const FVector& Location, const FVector& Scale, int32 ColorIndex, bool bMovable);
 	UMaterialInterface* GetColorMaterial(int32 ColorIndex);
 	UMaterialInterface* GetFloorMaterial();
+
+	UFUNCTION()
+	void HandleFeedUpdated(bool bSuccess, FString Message);
 
 	UPROPERTY()
 	TObjectPtr<USceneComponent> SceneRoot;
@@ -52,5 +83,10 @@ private:
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> FloorMaterial;
 
-	bool bSceneBuilt = false;
+	UPROPERTY()
+	TArray<TObjectPtr<USceneComponent>> LabeledComponents;
+
+	TWeakObjectPtr<AMcpNewsFeedActor> FeedActor;
+	int32 LabeledBoxCount = 0;
+	bool bBaseSceneBuilt = false;
 };

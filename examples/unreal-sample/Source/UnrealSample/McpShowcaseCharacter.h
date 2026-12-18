@@ -8,10 +8,10 @@
 
 class UCameraComponent;
 class USpringArmComponent;
-class UStaticMeshComponent;
 
 /**
- * Lightweight walkable showcase character (capsule + basic-shape visual + third-person camera).
+ * Walkable showcase character using the Unreal mannequin (SKM_Manny_Simple) with the
+ * ABP_Unarmed animation blueprint and a third-person spring-arm camera.
  * Uses legacy input bindings from Config/DefaultInput.ini on keys that do not overlap the HUD:
  *   W / A / S / D - move relative to controller yaw
  *   Mouse         - look (AddControllerYawInput / AddControllerPitchInput)
@@ -34,9 +34,6 @@ protected:
 	void LookUp(float Value);
 
 private:
-	UPROPERTY()
-	TObjectPtr<UStaticMeshComponent> VisualMesh;
-
 	UPROPERTY()
 	TObjectPtr<USpringArmComponent> CameraBoom;
 

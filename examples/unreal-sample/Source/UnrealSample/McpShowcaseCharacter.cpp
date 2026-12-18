@@ -1,10 +1,11 @@
 // Copyright contributors to the MCP Multipass project (Apache 2.0).
 
 #include "McpShowcaseCharacter.h"
+#include "Animation/AnimInstance.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
-#include "Components/StaticMeshComponent.h"
-#include "Engine/StaticMesh.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -22,23 +23,43 @@ AMcpShowcaseCharacter::AMcpShowcaseCharacter()
 
 	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
 	{
-		Movement->bOrientRotationToMovement = false;
+		// Turn the mannequin toward the movement direction while WASD stays camera-yaw relative.
+		Movement->bOrientRotationToMovement = true;
+		Movement->RotationRate = FRotator(0.0f, 500.0f, 0.0f);
 		Movement->MaxWalkSpeed = 500.0f;
 		Movement->JumpZVelocity = 420.0f;
 		Movement->AirControl = 0.35f;
 	}
 
-	// Simple engine basic-shape visual attached to the capsule (no skeletal assets).
-	VisualMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("VisualMesh"));
-	VisualMesh->SetupAttachment(GetCapsuleComponent());
-	VisualMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	VisualMesh->SetRelativeLocation(FVector(0.0f, 0.0f, -24.0f));
-	VisualMesh->SetRelativeScale3D(FVector(0.7f, 0.7f, 1.3f));
-
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	if (CubeFinder.Succeeded())
+	// Real Unreal mannequin visual (cooked from Content/Characters/Mannequins) with the
+	// unarmed idle/walk/run animation blueprint. Setup is render-independent and safe under -nullrhi.
+	if (USkeletalMeshComponent* CharacterMesh = GetMesh())
 	{
-		VisualMesh->SetStaticMesh(CubeFinder.Object);
+		CharacterMesh->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, -90.0f), FRotator(0.0f, -90.0f, 0.0f));
+		CharacterMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+		static ConstructorHelpers::FObjectFinder<USkeletalMesh> MannyFinder(
+			TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
+		if (MannyFinder.Succeeded())
+		{
+			CharacterMesh->SetSkeletalMeshAsset(MannyFinder.Object);
+		}
+		else
+		{
+			UE_LOG(LogTemp, Warning, TEXT("MCP SHOWCASE: /Game/Characters/Mannequins/Meshes/SKM_Manny_Simple unavailable; character has no mannequin mesh."));
+		}
+
+		static ConstructorHelpers::FClassFinder<UAnimInstance> AnimClassFinder(
+			TEXT("/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed"));
+		if (AnimClassFinder.Succeeded() && AnimClassFinder.Class)
+		{
+			CharacterMesh->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+			CharacterMesh->SetAnimInstanceClass(AnimClassFinder.Class);
+		}
+		else
+		{
+			UE_LOG(LogTemp, Warning, TEXT("MCP SHOWCASE: /Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed unavailable; character has no animation blueprint."));
+		}
 	}
 
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));

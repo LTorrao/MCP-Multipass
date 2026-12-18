@@ -119,6 +119,10 @@ async function main(): Promise<void> {
     assert(home.includes("Connect anything, authorize anywhere"), "home missing local post title");
     assert(/MCP Multipass/.test(home), "home missing MCP Multipass title");
     assert(/No AI/i.test(home), "home missing no-AI statement");
+    assert(home.includes('rel="icon" href="/icon.png"'), "home missing favicon link");
+    assert(home.includes('class="site-logo"'), "home missing site logo");
+    const iconResponse = await fetch(`${baseUrl}/icon.png`);
+    assert(iconResponse.status === 200, `icon.png returned ${iconResponse.status}`);
     const postResponse = await fetch(`${baseUrl}/posts/connect-anything`);
     assert(postResponse.status === 200, `post page returned ${postResponse.status}`);
     const post = await postResponse.text();

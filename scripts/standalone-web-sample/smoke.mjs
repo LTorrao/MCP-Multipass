@@ -151,6 +151,11 @@ async function main() {
     assert(appJs.status === 200, `GET /app.js returned ${appJs.status}`);
     assert((await appJs.text()).length > 1000, "Embedded app.js looks empty");
 
+    const icon = await fetch(`${baseUrl}/icon.png`);
+    assert(icon.status === 200, `GET /icon.png returned ${icon.status}`);
+    const iconHead = Buffer.from(await icon.arrayBuffer()).subarray(0, 4);
+    assert(iconHead.equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])), "icon.png is not a PNG");
+
     console.log(
       `SMOKE default run PASS: zero local servers, profiles ${ids}, Hugging Face papers rendered: ${paperCount}`,
     );

@@ -49,6 +49,13 @@ Out of sprint scope: React/Vue/Angular components, hosted service registry, full
 - Submission-ready checks re-run: `node tests/scripts/run-all.ts` 50/50 pass (unit 32, integration 3, conformance 5, security 8, interop 2); C# SDK runner 8/8 pass.
 - GitHub and Notion live OAuth flows verified end-to-end (token stored/refreshable, tools listed and called); loopback callback wait raised to 10 minutes (`59fd695`).
 
+## 2026-12-18 — Four-box home grid, site logo, Gmail/Mastodon/Notion de-boxed
+
+- The home service grid is now 4x1: **Top 3 papers on Hugging Face**, **Your GitHub repositories**, **Trending topics on Bluesky** and **Recent Stack Overflow activity**. The Gmail, Mastodon and Notion home boxes were removed; those presets are connected from the Integrations page instead, and the `/mail/:id` and `/status/:id` pages still render.
+- Added the neon Multipass ID-card art as the site logo next to the page title and as the favicon (`public/icon.png`, served at `/icon.png`, embedded in the standalone build via the existing public-asset collection).
+- Grid styling polished: 4 equal columns (2 under 1100px, 1 under 640px), rounded boxes with soft shadows, centered header at 1360px.
+- Tests updated: home-page tests assert exactly four service sections and the logo/favicon; Gmail/Mastodon tests now cover message/post pages, disconnect and rejected-token clearing without home boxes (web suite 33/33).
+
 ## 2026-12-18 — Papers trimmed to top 3; GitHub box retitled
 
 - The Hugging Face box now shows the top 3 daily papers (`HUGGINGFACE_PAPERS_LIMIT = 3`); the box heading reads "Top 3 papers on Hugging Face".

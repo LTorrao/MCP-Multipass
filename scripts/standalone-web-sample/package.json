@@ -1,0 +1,15 @@
+{
+  "name": "mcp-multipass-standalone-web-sample",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Builds the standalone Windows package of the TypeScript web sample (Node single executable application plus bundled local MCP server).",
+  "scripts": {
+    "build": "node build.mjs",
+    "smoke": "node smoke.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "postject": "^1.0.0-alpha.6"
+  }
+}

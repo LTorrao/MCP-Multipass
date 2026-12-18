@@ -151,6 +151,11 @@ bool FMcpMultipass::Connect(const FMcpConnectionProfile& Profile, FString& OutCo
 
 bool FMcpMultipass::AuthorizeConnection(const FMcpConnectionProfile& Profile, const FString& Id, const FString& WwwAuthenticate, FConnectionState& OutState, FMcpError& OutError)
 {
+	if (Profile.Client.IsSet() && Profile.Client->IsValid() && Profile.Client->bUseDeviceFlow)
+	{
+		return AuthorizeConnectionWithDeviceFlow(Profile, Id, OutState, OutError);
+	}
+
 	FMcpProtectedResourceMetadata ResourceMetadata;
 	if (!McpDiscoverProtectedResourceMetadata(Profile.Url, WwwAuthenticate, Options.bAllowLoopback, ResourceMetadata, OutError))
 	{
@@ -345,6 +350,125 @@ bool FMcpMultipass::AuthorizeConnection(const FMcpConnectionProfile& Profile, co
 	Auth.ClientId = ClientConfig.ClientId;
 	Auth.ClientSecret = ClientConfig.ClientSecret;
 	Auth.Resource = Resource;
+
+	OutState = FConnectionState();
+	OutState.Id = Id;
+	OutState.Profile = Profile;
+	OutState.Client = Client;
+	OutState.Tokens = Tokens;
+	OutState.Auth = Auth;
+	return true;
+}
+
+bool FMcpMultipass::AuthorizeConnectionWithDeviceFlow(const FMcpConnectionProfile& Profile, const FString& Id, FConnectionState& OutState, FMcpError& OutError)
+{
+	if (!Profile.Client.IsSet() || !Profile.Client->IsValid())
+	{
+		OutError = FMcpError::Make(
+			EMcpErrorKind::NoRegistrationMethod,
+			TEXT("no_registration_method"),
+			TEXT("Device authorization flow requires a pre-registered public client_id"));
+		return false;
+	}
+	const FMcpClientConfig ClientConfig = Profile.Client.GetValue();
+
+	const FString DeviceEndpoint = Options.DeviceAuthorizationEndpoint.IsEmpty()
+		? FString(TEXT("https://github.com/login/device/code"))
+		: Options.DeviceAuthorizationEndpoint;
+	const FString TokenEndpoint = Options.DeviceTokenEndpoint.IsEmpty()
+		? FString(TEXT("https://github.com/login/oauth/access_token"))
+		: Options.DeviceTokenEndpoint;
+	if (!McpValidateEndpointUrl(DeviceEndpoint, Options.bAllowLoopback, OutError))
+	{
+		return false;
+	}
+	if (!McpValidateEndpointUrl(TokenEndpoint, Options.bAllowLoopback, OutError))
+	{
+		return false;
+	}
+
+	const FString ScopeString = Profile.Scopes.Num() > 0 ? FString::Join(Profile.Scopes, TEXT(" ")) : FString();
+	FMcpDeviceAuthorizationRequest DeviceRequest;
+	DeviceRequest.ClientId = ClientConfig.ClientId;
+	DeviceRequest.Scope = ScopeString;
+
+	FMcpDeviceAuthorization DeviceAuthorization;
+	if (!McpRequestDeviceAuthorization(DeviceEndpoint, DeviceRequest, DeviceAuthorization, OutError))
+	{
+		return false;
+	}
+
+	if (Options.OnDeviceAuthorization)
+	{
+		Options.OnDeviceAuthorization(DeviceAuthorization);
+	}
+	else
+	{
+		UE_LOG(
+			LogMcpMultipass,
+			Display,
+			TEXT("To authorize %s, open %s and enter code %s"),
+			*Options.AppName,
+			*DeviceAuthorization.VerificationUri,
+			*DeviceAuthorization.UserCode);
+	}
+	if (Options.bAutoOpenBrowser)
+	{
+		const FString OpenUrl = DeviceAuthorization.VerificationUriComplete.IsEmpty()
+			? DeviceAuthorization.VerificationUri
+			: DeviceAuthorization.VerificationUriComplete;
+		FString LaunchError;
+		FPlatformProcess::LaunchURL(*OpenUrl, nullptr, &LaunchError);
+	}
+
+	FMcpDeviceTokenRequest TokenRequest;
+	TokenRequest.TokenEndpoint = TokenEndpoint;
+	TokenRequest.ClientId = ClientConfig.ClientId;
+	TokenRequest.DeviceCode = DeviceAuthorization.DeviceCode;
+
+	FMcpTokenSet Tokens;
+	if (!McpPollDeviceToken(
+			TokenRequest,
+			DeviceAuthorization.Interval,
+			DeviceAuthorization.ExpiresIn,
+			[](EMcpDevicePollStatus Status, double NextIntervalSeconds)
+			{
+				if (Status == EMcpDevicePollStatus::SlowDown)
+				{
+					UE_LOG(LogMcpMultipass, Display, TEXT("Device authorization slow_down; polling every %.0fs"), NextIntervalSeconds);
+				}
+				else if (Status == EMcpDevicePollStatus::AuthorizationPending)
+				{
+					UE_LOG(LogMcpMultipass, Display, TEXT("Device authorization pending; polling again in %.0fs"), NextIntervalSeconds);
+				}
+			},
+			Tokens,
+			OutError))
+	{
+		return false;
+	}
+	if (Tokens.ExpiresIn > 0.0 && Tokens.ExpiresAt <= 0.0)
+	{
+		Tokens.ExpiresAt = McpNowMs() + Tokens.ExpiresIn * 1000.0;
+	}
+
+	if (!Vault->SetTokens(Id, Tokens, OutError))
+	{
+		return false;
+	}
+
+	TSharedPtr<FMcpJsonRpcClient> Client = MakeShared<FMcpJsonRpcClient>(Profile.Url, Tokens.AccessToken);
+	Client->SetProtocolVersion(Options.ProtocolVersion);
+	FMcpInitializeResult InitResult;
+	if (!Client->Initialize(ClientName, Options.ClientVersion, InitResult, OutError))
+	{
+		return false;
+	}
+
+	FConnectionAuthContext Auth;
+	Auth.TokenEndpoint = TokenEndpoint;
+	Auth.ClientId = ClientConfig.ClientId;
+	Auth.Resource = Profile.Resource;
 
 	OutState = FConnectionState();
 	OutState.Id = Id;
@@ -578,23 +702,58 @@ bool FMcpMultipass::WithAuthRetry(FConnectionState& State, TFunctionRef<bool(FMc
 		return true;
 	}
 
+	const bool bDeviceFlowProfile = State.Profile.Client.IsSet()
+		&& State.Profile.Client->IsValid()
+		&& State.Profile.Client->bUseDeviceFlow;
+
 	if (AttemptError.Kind == EMcpErrorKind::AuthRequired && State.Auth.IsSet() && State.Tokens.IsSet() && State.Tokens->HasRefreshToken())
 	{
 		FMcpError RefreshError;
-		if (!RefreshState(State, RefreshError))
+		if (RefreshState(State, RefreshError))
+		{
+			FMcpError RetryError;
+			if (Operation(RetryError))
+			{
+				return true;
+			}
+			if (RetryError.Kind != EMcpErrorKind::AuthRequired)
+			{
+				OutError = RetryError;
+				return false;
+			}
+			if (!bDeviceFlowProfile)
+			{
+				FMcpError DeleteError;
+				Vault->DeleteTokens(State.Id, DeleteError);
+				OutError = RetryError;
+				return false;
+			}
+		}
+		else if (!bDeviceFlowProfile)
 		{
 			OutError = RefreshError;
 			return false;
 		}
+	}
+
+	// Device flow tokens are long-lived and often have no refresh token: a 401/expired
+	// token re-runs the device authorization flow.
+	if (AttemptError.Kind == EMcpErrorKind::AuthRequired && bDeviceFlowProfile)
+	{
+		FMcpError DeleteError;
+		Vault->DeleteTokens(State.Id, DeleteError);
+		FConnectionState NewState;
+		FMcpError FlowError;
+		if (!AuthorizeConnection(State.Profile, State.Id, FString(), NewState, FlowError))
+		{
+			OutError = FlowError;
+			return false;
+		}
+		State = NewState;
 		FMcpError RetryError;
 		if (Operation(RetryError))
 		{
 			return true;
-		}
-		if (RetryError.Kind == EMcpErrorKind::AuthRequired)
-		{
-			FMcpError DeleteError;
-			Vault->DeleteTokens(State.Id, DeleteError);
 		}
 		OutError = RetryError;
 		return false;

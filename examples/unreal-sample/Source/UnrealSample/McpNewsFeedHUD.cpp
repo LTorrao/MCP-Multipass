@@ -142,6 +142,24 @@ void AMcpNewsFeedHUD::DrawHUD()
 	DrawText(Feed->GetStatusText(), FLinearColor(0.8f, 0.85f, 0.9f), X, Y, nullptr, 1.0f);
 	Y += 28.0f;
 
+	if (!Feed->GetNoticeText().IsEmpty())
+	{
+		DrawWrappedText(Feed->GetNoticeText(), FLinearColor(1.0f, 0.75f, 0.3f), X, Y, Width, 0.95f);
+		Y += 12.0f;
+	}
+
+	if (Feed->IsAwaitingDeviceAuthorization())
+	{
+		DrawText(TEXT("Authorize GitHub access in your browser:"), FLinearColor(1.0f, 0.85f, 0.3f), X, Y, nullptr, 1.2f);
+		Y += 28.0f;
+		DrawText(FString::Printf(TEXT("1. Open: %s"), *Feed->GetDeviceVerificationUrl()), FLinearColor::White, X, Y, nullptr, 1.3f);
+		Y += 30.0f;
+		DrawText(FString::Printf(TEXT("2. Enter code: %s"), *Feed->GetDeviceUserCode()), FLinearColor(1.0f, 0.85f, 0.3f), X, Y, nullptr, 1.8f);
+		Y += 38.0f;
+		DrawText(TEXT("Waiting for authorization... the game connects automatically when you approve."), FLinearColor(0.8f, 0.85f, 0.9f), X, Y, nullptr, 1.0f);
+		Y += 28.0f;
+	}
+
 	if (Feed->HasOpenedPost())
 	{
 		const FMcpNewsPost Post = Feed->GetOpenedPost();
@@ -160,7 +178,7 @@ void AMcpNewsFeedHUD::DrawHUD()
 	{
 		if (bRepositories)
 		{
-			DrawText(TEXT("No repositories loaded yet. Set GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET (see README) and press R to refresh."), FLinearColor(0.8f, 0.85f, 0.9f), X, Y, nullptr, 1.0f);
+			DrawText(TEXT("No repositories loaded yet. Authorize GitHub access when prompted or press R to refresh."), FLinearColor(0.8f, 0.85f, 0.9f), X, Y, nullptr, 1.0f);
 		}
 		else
 		{

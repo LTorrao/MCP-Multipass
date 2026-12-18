@@ -31,11 +31,14 @@ FString SmokeKeyFilePath()
 /**
  * Optional headless smoke test. Launch with:
  *   -mcpsmoketest=<target> [-mcpclientid=<id> [-mcpclientsecret=<secret>]] [-mcpautoapprove]
+ *   [-mcpdeviceflow [-mcpoauthhost=<base-url>]]
  * where <target> is a profile name or MCP server URL. After engine init it runs
  * Connect -> ListTools -> CallTool("echo") on a background thread. With a pre-registered
  * client id and -mcpautoapprove it drives the full OAuth 2.1 + PKCE flow (including the
  * authorization redirect to the loopback callback) and additionally verifies token
- * refresh and vault reuse across a fresh instance. Logs "MCP SMOKE TEST PASS/FAIL".
+ * refresh and vault reuse across a fresh instance. With -mcpdeviceflow the smoke test
+ * exercises the OAuth 2.0 Device Authorization Grant (optionally against a local stand-in
+ * via -mcpoauthhost=) and verifies encrypted vault storage/reuse. Logs "MCP SMOKE TEST PASS/FAIL".
  */
 class FUnrealSampleModule : public FDefaultGameModuleImpl
 {
@@ -48,7 +51,9 @@ public:
 			SmokeTarget = Target;
 			FParse::Value(FCommandLine::Get(), TEXT("mcpclientid="), SmokeClientId);
 			FParse::Value(FCommandLine::Get(), TEXT("mcpclientsecret="), SmokeClientSecret);
+			FParse::Value(FCommandLine::Get(), TEXT("mcpoauthhost="), SmokeOAuthHost);
 			bAutoApprove = FParse::Param(FCommandLine::Get(), TEXT("mcpautoapprove"));
+			bDeviceFlow = FParse::Param(FCommandLine::Get(), TEXT("mcpdeviceflow"));
 			FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FUnrealSampleModule::RunSmokeTest);
 		}
 	}
@@ -67,11 +72,28 @@ private:
 		const FString ClientId = SmokeClientId;
 		const FString ClientSecret = SmokeClientSecret;
 		const bool bAutoApproveLocal = bAutoApprove;
+		const bool bDeviceFlowLocal = bDeviceFlow;
+		FString OAuthHost = SmokeOAuthHost.TrimStartAndEnd();
+		if (OAuthHost.IsEmpty())
+		{
+			OAuthHost = FPlatformMisc::GetEnvironmentVariable(TEXT("MCP_OAUTH_HOST")).TrimStartAndEnd();
+		}
+		if (!OAuthHost.IsEmpty() && !OAuthHost.StartsWith(TEXT("http://"), ESearchCase::IgnoreCase) && !OAuthHost.StartsWith(TEXT("https://"), ESearchCase::IgnoreCase))
+		{
+			OAuthHost = TEXT("https://") + OAuthHost;
+		}
+		while (OAuthHost.EndsWith(TEXT("/")))
+		{
+			OAuthHost.LeftChopInline(1);
+		}
 
-		Async(EAsyncExecution::Thread, [Target, ClientId, ClientSecret, bAutoApproveLocal]()
+		Async(EAsyncExecution::Thread, [Target, ClientId, ClientSecret, bAutoApproveLocal, bDeviceFlowLocal, OAuthHost]()
 		{
 			bool bPass = false;
 			TArray<FString> Failures;
+			bool bDeviceAuthorizationReceived = false;
+			FString DeviceUserCode;
+			FString DeviceVerificationUrl;
 
 			FMcpBundledServer BundledServer;
 			if (FMcpBundledServer::IsDefaultLocalTarget(Target))
@@ -97,6 +119,25 @@ private:
 			Options.VaultFilePath = SmokeVaultFilePath();
 			Options.VaultKeyFilePath = SmokeKeyFilePath();
 			Options.bAutoOpenBrowser = false;
+			if (!OAuthHost.IsEmpty())
+			{
+				Options.DeviceAuthorizationEndpoint = OAuthHost + TEXT("/login/device/code");
+				Options.DeviceTokenEndpoint = OAuthHost + TEXT("/login/oauth/access_token");
+			}
+			Options.OnDeviceAuthorization = [&bDeviceAuthorizationReceived, &DeviceUserCode, &DeviceVerificationUrl](const FMcpDeviceAuthorization& Authorization)
+			{
+				bDeviceAuthorizationReceived = true;
+				DeviceUserCode = Authorization.UserCode;
+				DeviceVerificationUrl = Authorization.VerificationUri;
+				UE_LOG(
+					LogTemp,
+					Display,
+					TEXT("MCP DEVICE FLOW: user_code=%s verification_uri=%s expires_in=%.0f interval=%.1f"),
+					*Authorization.UserCode,
+					*Authorization.VerificationUri,
+					Authorization.ExpiresIn,
+					Authorization.Interval);
+			};
 			Options.OnAuthorizationUrl = [bAutoApproveLocal](const FString& AuthorizationUrl)
 			{
 				UE_LOG(LogTemp, Display, TEXT("MCP SMOKE TEST: authorization URL: %s"), *AuthorizationUrl);
@@ -118,6 +159,10 @@ private:
 			};
 
 			const bool bAuthFlow = !ClientId.IsEmpty();
+			if (bDeviceFlowLocal && ClientId.IsEmpty())
+			{
+				Failures.Add(TEXT("device flow smoke test requires -mcpclientid=<id>"));
+			}
 
 			// Always start the smoke test from a clean scratch vault under Saved/.
 			IFileManager::Get().Delete(*SmokeVaultFilePath());
@@ -141,7 +186,8 @@ private:
 				{
 					FMcpClientConfig Client;
 					Client.ClientId = ClientId;
-					Client.ClientSecret = ClientSecret;
+					Client.ClientSecret = bDeviceFlowLocal ? FString() : ClientSecret;
+					Client.bUseDeviceFlow = bDeviceFlowLocal;
 					Profile.Client = Client;
 				}
 
@@ -301,16 +347,41 @@ private:
 						}
 					}
 
-					// Authenticated flow: exercise refresh and encrypted vault reuse.
+					// Device flow assertions: user code surfaced and token stored in the encrypted vault.
+					if (bDeviceFlowLocal && Failures.Num() == 0)
+					{
+						if (!bDeviceAuthorizationReceived || DeviceUserCode.IsEmpty() || DeviceVerificationUrl.IsEmpty())
+						{
+							Failures.Add(TEXT("device flow did not surface a user code and verification URL"));
+						}
+						else
+						{
+							TOptional<FMcpTokenSet> StoredTokens;
+							FMcpError VaultError;
+							if (!Multipass.GetVault().GetTokens(ConnectionId, StoredTokens, VaultError) || !StoredTokens.IsSet() || StoredTokens->AccessToken.IsEmpty())
+							{
+								Failures.Add(FString::Printf(TEXT("device flow token was not stored in the vault: %s"), *VaultError.ToString()));
+							}
+							else
+							{
+								UE_LOG(LogTemp, Display, TEXT("MCP DEVICE FLOW: vault stored token (token_type=%s, expires_in=%.0f)"), *StoredTokens->TokenType, StoredTokens->ExpiresIn);
+							}
+						}
+					}
+
+					// Authenticated flow: exercise refresh (PKCE flow) and encrypted vault reuse.
 					if (bAuthFlow && Failures.Num() == 0)
 					{
-						if (!Multipass.Refresh(ConnectionId, Error))
+						if (!bDeviceFlowLocal)
 						{
-							Failures.Add(FString::Printf(TEXT("refresh failed: %s"), *Error.ToString()));
-						}
-						else if (!Multipass.ListTools(ConnectionId, Tools, Error))
-						{
-							Failures.Add(FString::Printf(TEXT("tools/list after refresh failed: %s"), *Error.ToString()));
+							if (!Multipass.Refresh(ConnectionId, Error))
+							{
+								Failures.Add(FString::Printf(TEXT("refresh failed: %s"), *Error.ToString()));
+							}
+							else if (!Multipass.ListTools(ConnectionId, Tools, Error))
+							{
+								Failures.Add(FString::Printf(TEXT("tools/list after refresh failed: %s"), *Error.ToString()));
+							}
 						}
 
 						// A fresh instance sharing the same vault files must reuse the
@@ -321,11 +392,19 @@ private:
 						ReuseOptions.VaultFilePath = SmokeVaultFilePath();
 						ReuseOptions.VaultKeyFilePath = SmokeKeyFilePath();
 						ReuseOptions.bAutoOpenBrowser = false;
+						if (!OAuthHost.IsEmpty())
+						{
+							ReuseOptions.DeviceAuthorizationEndpoint = OAuthHost + TEXT("/login/device/code");
+							ReuseOptions.DeviceTokenEndpoint = OAuthHost + TEXT("/login/oauth/access_token");
+						}
 						ReuseOptions.OnAuthorizationUrl = [&bReauthorizationHookCalled](const FString&)
 						{
 							bReauthorizationHookCalled = true;
 						};
-
+						ReuseOptions.OnDeviceAuthorization = [&bReauthorizationHookCalled](const FMcpDeviceAuthorization&)
+						{
+							bReauthorizationHookCalled = true;
+						};
 						FMcpMultipass ReuseMultipass(ReuseOptions);
 						FString ReuseConnectionId;
 						TArray<FMcpTool> ReuseTools;
@@ -371,7 +450,9 @@ private:
 	FString SmokeTarget;
 	FString SmokeClientId;
 	FString SmokeClientSecret;
+	FString SmokeOAuthHost;
 	bool bAutoApprove = false;
+	bool bDeviceFlow = false;
 };
 
 IMPLEMENT_PRIMARY_GAME_MODULE(FUnrealSampleModule, UnrealSample, "UnrealSample");

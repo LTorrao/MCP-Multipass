@@ -8,6 +8,7 @@
 #include "McpSampleActor.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMcpSampleCompleted, bool, bSuccess, FString, Message);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMcpSampleDeviceAuthorizationReady, FString, UserCode, FString, VerificationUrl);
 
 /**
  * Minimal sample actor demonstrating the MCP Multipass plugin:
@@ -54,6 +55,27 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "MCP Multipass")
 	FMcpSampleCompleted OnCallToolCompleted;
 
+	/** Broadcast when the device flow returns a user code and verification URL to show in UI. */
+	UPROPERTY(BlueprintAssignable, Category = "MCP Multipass")
+	FMcpSampleDeviceAuthorizationReady OnDeviceAuthorizationReady;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MCP Multipass")
+	FString DeviceUserCode;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MCP Multipass")
+	FString DeviceVerificationUrl;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MCP Multipass")
+	FString DeviceVerificationUrlComplete;
+
+	UFUNCTION(BlueprintPure, Category = "MCP Multipass")
+	bool IsAwaitingDeviceAuthorization() const;
+
+	UFUNCTION(BlueprintPure, Category = "MCP Multipass")
+	FString GetDeviceUserCode() const;
+
+	UFUNCTION(BlueprintPure, Category = "MCP Multipass")
+	FString GetDeviceVerificationUrl() const;
 	UFUNCTION(BlueprintCallable, Category = "MCP Multipass")
 	void Connect();
 
@@ -82,5 +104,6 @@ private:
 	static void DispatchResult(TWeakObjectPtr<AMcpSampleActor> WeakThis, EOperation Operation, bool bSuccess, const FString& Message);
 
 	TSharedPtr<FMcpMultipass> Multipass;
+	bool bAwaitingDeviceAuthorization = false;
 	TAtomic<bool> bBusy{ false };
 };

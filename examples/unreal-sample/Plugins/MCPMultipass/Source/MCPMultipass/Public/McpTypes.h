@@ -77,8 +77,21 @@ struct MCPMULTIPASS_API FMcpClientConfig
 {
 	FString ClientId;
 	FString ClientSecret;
+	/** When true, use OAuth 2.0 Device Authorization Grant (public client, no secret) instead of authorization code + PKCE. */
+	bool bUseDeviceFlow = false;
 
 	bool IsValid() const { return !ClientId.IsEmpty(); }
+};
+
+/** OAuth 2.0 Device Authorization Grant response (RFC 8628). DeviceCode is sensitive and must not be logged. */
+struct MCPMULTIPASS_API FMcpDeviceAuthorization
+{
+	FString DeviceCode;
+	FString UserCode;
+	FString VerificationUri;
+	FString VerificationUriComplete;
+	double ExpiresIn = 900.0;
+	double Interval = 5.0;
 };
 
 /** A server connection profile. The Id is the per-connection isolation key. */

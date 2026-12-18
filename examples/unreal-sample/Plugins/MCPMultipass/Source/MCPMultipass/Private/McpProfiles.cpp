@@ -9,7 +9,7 @@ FMcpConnectionProfile McpGetGithubProfile()
 	Profile.Id = TEXT("github");
 	Profile.Name = TEXT("GitHub");
 	Profile.Url = TEXT("https://api.githubcopilot.com/mcp/");
-	Profile.Scopes = { TEXT("repo"), TEXT("read:user"), TEXT("offline_access") };
+	Profile.Scopes = { TEXT("repo"), TEXT("read:user") };
 
 	const FString ClientId = FPlatformMisc::GetEnvironmentVariable(TEXT("GITHUB_CLIENT_ID"));
 	const FString ClientSecret = FPlatformMisc::GetEnvironmentVariable(TEXT("GITHUB_CLIENT_SECRET"));
@@ -18,6 +18,8 @@ FMcpConnectionProfile McpGetGithubProfile()
 		FMcpClientConfig Client;
 		Client.ClientId = ClientId;
 		Client.ClientSecret = ClientSecret;
+		// Public client IDs (no secret) use the OAuth 2.0 Device Authorization Grant.
+		Client.bUseDeviceFlow = ClientSecret.IsEmpty();
 		Profile.Client = Client;
 	}
 	return Profile;

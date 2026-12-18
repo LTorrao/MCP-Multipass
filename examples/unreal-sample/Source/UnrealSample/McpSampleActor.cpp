@@ -21,6 +21,7 @@ TSharedPtr<FMcpMultipass> AMcpSampleActor::GetOrCreateMultipass()
 	}
 
 	const bool bOpenBrowser = bOpenBrowserOnAuthorize;
+	TWeakObjectPtr<AMcpSampleActor> WeakThis(this);
 	FMcpMultipassOptions Options;
 	Options.AppName = TEXT("UnrealSample");
 	Options.bAllowLoopback = true;
@@ -36,6 +37,30 @@ TSharedPtr<FMcpMultipass> AMcpSampleActor::GetOrCreateMultipass()
 				FPlatformProcess::LaunchURL(*UrlCopy, nullptr, nullptr);
 			});
 		}
+	};
+	Options.OnDeviceAuthorization = [WeakThis, bOpenBrowser](const FMcpDeviceAuthorization& Authorization)
+	{
+		AsyncTask(ENamedThreads::GameThread, [WeakThis, bOpenBrowser, Authorization]()
+		{
+			AMcpSampleActor* Actor = WeakThis.Get();
+			if (!Actor)
+			{
+				return;
+			}
+			Actor->bAwaitingDeviceAuthorization = true;
+			Actor->DeviceUserCode = Authorization.UserCode;
+			Actor->DeviceVerificationUrl = Authorization.VerificationUri;
+			Actor->DeviceVerificationUrlComplete = Authorization.VerificationUriComplete;
+			UE_LOG(LogTemp, Display, TEXT("MCP Multipass: device authorization: open %s and enter code %s"), *Actor->DeviceVerificationUrl, *Actor->DeviceUserCode);
+			Actor->OnDeviceAuthorizationReady.Broadcast(Actor->DeviceUserCode, Actor->DeviceVerificationUrl);
+			if (bOpenBrowser)
+			{
+				const FString OpenUrl = Actor->DeviceVerificationUrlComplete.IsEmpty()
+					? Actor->DeviceVerificationUrl
+					: Actor->DeviceVerificationUrlComplete;
+				FPlatformProcess::LaunchURL(*OpenUrl, nullptr, nullptr);
+			}
+		});
 	};
 
 	Multipass = MakeShared<FMcpMultipass>(Options);
@@ -90,6 +115,13 @@ void AMcpSampleActor::DispatchResult(TWeakObjectPtr<AMcpSampleActor> WeakThis, E
 		if (AMcpSampleActor* Actor = WeakThis.Get())
 		{
 			Actor->EndOperation();
+			if (Operation == EOperation::Connect)
+			{
+				Actor->bAwaitingDeviceAuthorization = false;
+				Actor->DeviceUserCode.Reset();
+				Actor->DeviceVerificationUrl.Reset();
+				Actor->DeviceVerificationUrlComplete.Reset();
+			}
 			Actor->BroadcastResult(Operation, bSuccess, Message);
 		}
 	});
@@ -104,6 +136,10 @@ void AMcpSampleActor::Connect()
 		return;
 	}
 
+	bAwaitingDeviceAuthorization = false;
+	DeviceUserCode.Reset();
+	DeviceVerificationUrl.Reset();
+	DeviceVerificationUrlComplete.Reset();
 	TSharedPtr<FMcpMultipass> MultipassPtr = GetOrCreateMultipass();
 	const FString InTarget = Target;
 	const FString InConnectionId = ConnectionId;
@@ -241,4 +277,23 @@ void AMcpSampleActor::Disconnect()
 	{
 		Multipass->Disconnect(EffectiveConnectionId());
 	}
+	bAwaitingDeviceAuthorization = false;
+	DeviceUserCode.Reset();
+	DeviceVerificationUrl.Reset();
+	DeviceVerificationUrlComplete.Reset();
+}
+
+bool AMcpSampleActor::IsAwaitingDeviceAuthorization() const
+{
+	return bAwaitingDeviceAuthorization;
+}
+
+FString AMcpSampleActor::GetDeviceUserCode() const
+{
+	return DeviceUserCode;
+}
+
+FString AMcpSampleActor::GetDeviceVerificationUrl() const
+{
+	return DeviceVerificationUrl;
 }

@@ -28,6 +28,12 @@ struct MCPMULTIPASS_API FMcpMultipassOptions
 	bool bAutoOpenBrowser = false;
 	/** Optional hook invoked with the authorization URL (default logs the URL). */
 	TFunction<void(const FString& AuthorizationUrl)> OnAuthorizationUrl;
+	/** Optional hook invoked with the device flow user code and verification URL (never log DeviceCode). */
+	TFunction<void(const FMcpDeviceAuthorization& Authorization)> OnDeviceAuthorization;
+	/** Optional override for the device authorization endpoint (default https://github.com/login/device/code). */
+	FString DeviceAuthorizationEndpoint;
+	/** Optional override for the device token endpoint (default https://github.com/login/oauth/access_token). */
+	FString DeviceTokenEndpoint;
 	double CallbackTimeoutSeconds = 120.0;
 };
 
@@ -75,6 +81,7 @@ private:
 	};
 
 	bool AuthorizeConnection(const FMcpConnectionProfile& Profile, const FString& Id, const FString& WwwAuthenticate, FConnectionState& OutState, FMcpError& OutError);
+	bool AuthorizeConnectionWithDeviceFlow(const FMcpConnectionProfile& Profile, const FString& Id, FConnectionState& OutState, FMcpError& OutError);
 	bool ResolveCallbackPort(uint16& OutPort, FMcpError& OutError) const;
 	void StoreState(const FConnectionState& State);
 	FConnectionState* ResolveState(const FString& Connection);

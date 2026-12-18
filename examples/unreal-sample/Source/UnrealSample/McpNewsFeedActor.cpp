@@ -3,10 +3,12 @@
 #include "McpNewsFeedActor.h"
 #include "Components/SceneComponent.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/PlatformMisc.h"
 #include "McpJson.h"
 #include "McpProfiles.h"
 #include "Async/Async.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Parse.h"
 
@@ -129,6 +131,53 @@ bool LoadPostsFeed(const TSharedPtr<FMcpMultipass>& MultipassPtr, const FString&
 	return true;
 }
 
+bool HasTool(const TArray<FMcpTool>& Tools, const TCHAR* Name)
+{
+	for (const FMcpTool& Tool : Tools)
+	{
+		if (Tool.Name == Name)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool ResolveSignedInLogin(const TSharedPtr<FMcpMultipass>& MultipassPtr, const FString& ConnectionId, const TArray<FMcpTool>& Tools, FString& OutLogin, FString& OutMessage)
+{
+	if (!HasTool(Tools, TEXT("get_me")))
+	{
+		OutMessage = TEXT("search_repositories is available but get_me is not, so the signed-in login is unknown");
+		return false;
+	}
+	TSharedPtr<FJsonObject> Arguments = McpJson::MakeObject();
+	FMcpCallResult Result;
+	FMcpError Error;
+	if (!MultipassPtr->CallTool(ConnectionId, TEXT("get_me"), Arguments, Result, Error))
+	{
+		OutMessage = FString::Printf(TEXT("get_me failed: %s"), *Error.ToString());
+		return false;
+	}
+	if (Result.bIsError)
+	{
+		OutMessage = FString::Printf(TEXT("get_me reported an error: %s"), *JoinResultText(Result));
+		return false;
+	}
+	TSharedPtr<FJsonValue> Root;
+	if (!ParseJsonValue(JoinResultText(Result), Root) || Root->Type != EJson::Object)
+	{
+		OutMessage = TEXT("get_me did not return a JSON object");
+		return false;
+	}
+	OutLogin = ReadStringField(Root->AsObject(), TEXT("login"));
+	if (OutLogin.IsEmpty())
+	{
+		OutMessage = TEXT("get_me response did not include a login");
+		return false;
+	}
+	return true;
+}
+
 bool LoadRepositoriesFeed(const TSharedPtr<FMcpMultipass>& MultipassPtr, const FString& ConnectionId, TArray<FMcpNewsPost>& OutRepos, FString& OutMessage)
 {
 	TArray<FMcpTool> Tools;
@@ -138,14 +187,30 @@ bool LoadRepositoriesFeed(const TSharedPtr<FMcpMultipass>& MultipassPtr, const F
 		OutMessage = FString::Printf(TEXT("tools/list failed: %s"), *Error.ToString());
 		return false;
 	}
-	const FString ToolName = AMcpNewsFeedActor::FindRepositoryTool(Tools);
+	FString ToolName = AMcpNewsFeedActor::FindRepositoryTool(Tools);
+	bool bUseSearch = false;
+	if (ToolName.IsEmpty() && HasTool(Tools, TEXT("search_repositories")))
+	{
+		ToolName = TEXT("search_repositories");
+		bUseSearch = true;
+	}
 	if (ToolName.IsEmpty())
 	{
-		OutMessage = TEXT("No repository listing tool found (looked for list_repositories, list_repos, repos_list, list_user_repositories)");
+		OutMessage = TEXT("No repository listing tool found (looked for list_repositories, list_repos, repos_list, list_user_repositories, search_repositories)");
 		return false;
 	}
 
 	TSharedPtr<FJsonObject> Arguments = McpJson::MakeObject();
+	if (bUseSearch)
+	{
+		FString Login;
+		if (!ResolveSignedInLogin(MultipassPtr, ConnectionId, Tools, Login, OutMessage))
+		{
+			return false;
+		}
+		Arguments->SetStringField(TEXT("query"), FString::Printf(TEXT("user:%s"), *Login));
+	}
+
 	FMcpCallResult Result;
 	if (!MultipassPtr->CallTool(ConnectionId, ToolName, Arguments, Result, Error))
 	{
@@ -174,6 +239,66 @@ AMcpNewsFeedActor::AMcpNewsFeedActor()
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 }
 
+bool AMcpNewsFeedActor::IsPlaceholderClientId(const FString& Value)
+{
+	const FString Trimmed = Value.TrimStartAndEnd();
+	return Trimmed.IsEmpty()
+		|| Trimmed.Equals(TEXT("YOUR_GITHUB_OAUTH_APP_CLIENT_ID"), ESearchCase::IgnoreCase)
+		|| Trimmed.StartsWith(TEXT("YOUR_"), ESearchCase::IgnoreCase)
+		|| Trimmed.StartsWith(TEXT("REPLACE"), ESearchCase::IgnoreCase)
+		|| Trimmed.Contains(TEXT("PLACEHOLDER"), ESearchCase::IgnoreCase);
+}
+
+FString AMcpNewsFeedActor::ResolveConfiguredGithubClientId() const
+{
+	if (!IsPlaceholderClientId(CommandLineClientId))
+	{
+		return CommandLineClientId.TrimStartAndEnd();
+	}
+	FString ConfigValue;
+	if (GConfig != nullptr && GConfig->GetString(TEXT("McpMultipass"), TEXT("GithubClientId"), ConfigValue, GGameIni))
+	{
+		if (!IsPlaceholderClientId(ConfigValue))
+		{
+			return ConfigValue.TrimStartAndEnd();
+		}
+	}
+	return FString();
+}
+
+FString AMcpNewsFeedActor::ResolveGithubClientId() const
+{
+	const FString Configured = ResolveConfiguredGithubClientId();
+	if (!Configured.IsEmpty())
+	{
+		return Configured;
+	}
+	const FString EnvValue = FPlatformMisc::GetEnvironmentVariable(TEXT("GITHUB_CLIENT_ID"));
+	return IsPlaceholderClientId(EnvValue) ? FString() : EnvValue.TrimStartAndEnd();
+}
+
+FString AMcpNewsFeedActor::ResolveOAuthHost() const
+{
+	FString Host = CommandLineOAuthHost.TrimStartAndEnd();
+	if (Host.IsEmpty())
+	{
+		Host = FPlatformMisc::GetEnvironmentVariable(TEXT("MCP_OAUTH_HOST")).TrimStartAndEnd();
+	}
+	if (Host.IsEmpty())
+	{
+		return FString();
+	}
+	if (!Host.StartsWith(TEXT("http://"), ESearchCase::IgnoreCase) && !Host.StartsWith(TEXT("https://"), ESearchCase::IgnoreCase))
+	{
+		Host = TEXT("https://") + Host;
+	}
+	while (Host.EndsWith(TEXT("/")))
+	{
+		Host.LeftChopInline(1);
+	}
+	return Host;
+}
+
 void AMcpNewsFeedActor::BeginPlay()
 {
 	Super::BeginPlay();
@@ -200,6 +325,17 @@ void AMcpNewsFeedActor::BeginPlay()
 	{
 		NewsUrl = CommandLineUrl;
 		CommandLineNewsUrl = CommandLineUrl;
+	}
+	FParse::Value(FCommandLine::Get(), TEXT("mcpclientid="), CommandLineClientId);
+	FParse::Value(FCommandLine::Get(), TEXT("mcpoauthhost="), CommandLineOAuthHost);
+
+	// Default Repositories mode targets GitHub; without a public client ID fall back cleanly to the local posts feed.
+	if (FeedMode == EMcpFeedMode::Repositories && EffectiveTarget() == TEXT("github") && ResolveGithubClientId().IsEmpty())
+	{
+		FeedMode = EMcpFeedMode::Posts;
+		NoticeText = TEXT("No GitHub client ID configured; using the local posts feed. Set [McpMultipass] GithubClientId in Config/DefaultGame.ini or launch with -mcpclientid=<id>.");
+		StatusText = NoticeText;
+		UE_LOG(LogTemp, Warning, TEXT("MCP News Feed: %s"), *NoticeText);
 	}
 
 	// The headless smoke test runs its own connections; avoid duplicate work and log noise.
@@ -250,10 +386,17 @@ TSharedPtr<FMcpMultipass> AMcpNewsFeedActor::GetOrCreateMultipass()
 	}
 
 	const bool bOpenBrowser = bOpenBrowserOnAuthorize;
+	TWeakObjectPtr<AMcpNewsFeedActor> WeakThis(this);
 	FMcpMultipassOptions Options;
 	Options.AppName = TEXT("UnrealSample");
 	Options.bAllowLoopback = true;
 	Options.bAutoOpenBrowser = false;
+	const FString OAuthHost = ResolveOAuthHost();
+	if (!OAuthHost.IsEmpty())
+	{
+		Options.DeviceAuthorizationEndpoint = OAuthHost + TEXT("/login/device/code");
+		Options.DeviceTokenEndpoint = OAuthHost + TEXT("/login/oauth/access_token");
+	}
 	Options.OnAuthorizationUrl = [bOpenBrowser](const FString& AuthorizationUrl)
 	{
 		UE_LOG(LogTemp, Display, TEXT("MCP Multipass: open this URL to authorize: %s"), *AuthorizationUrl);
@@ -265,6 +408,32 @@ TSharedPtr<FMcpMultipass> AMcpNewsFeedActor::GetOrCreateMultipass()
 				FPlatformProcess::LaunchURL(*UrlCopy, nullptr, nullptr);
 			});
 		}
+	};
+	Options.OnDeviceAuthorization = [WeakThis, bOpenBrowser](const FMcpDeviceAuthorization& Authorization)
+	{
+		// Never log DeviceCode; only the user-facing code and verification URL.
+		AsyncTask(ENamedThreads::GameThread, [WeakThis, bOpenBrowser, Authorization]()
+		{
+			AMcpNewsFeedActor* Actor = WeakThis.Get();
+			if (!Actor)
+			{
+				return;
+			}
+			Actor->bAwaitingDeviceAuthorization = true;
+			Actor->DeviceUserCode = Authorization.UserCode;
+			Actor->DeviceVerificationUrl = Authorization.VerificationUri;
+			Actor->DeviceVerificationUrlComplete = Authorization.VerificationUriComplete;
+			Actor->StatusText = FString::Printf(TEXT("Authorize at %s with code %s"), *Actor->DeviceVerificationUrl, *Actor->DeviceUserCode);
+			UE_LOG(LogTemp, Display, TEXT("MCP Multipass: device authorization: open %s and enter code %s"), *Actor->DeviceVerificationUrl, *Actor->DeviceUserCode);
+			Actor->OnDeviceAuthorizationReady.Broadcast(Actor->DeviceUserCode, Actor->DeviceVerificationUrl);
+			if (bOpenBrowser)
+			{
+				const FString OpenUrl = Actor->DeviceVerificationUrlComplete.IsEmpty()
+					? Actor->DeviceVerificationUrl
+					: Actor->DeviceVerificationUrlComplete;
+				FPlatformProcess::LaunchURL(*OpenUrl, nullptr, nullptr);
+			}
+		});
 	};
 
 	Multipass = MakeShared<FMcpMultipass>(Options);
@@ -429,6 +598,11 @@ void AMcpNewsFeedActor::Connect()
 
 	const FString Target = EffectiveTarget();
 	StatusText = FString::Printf(TEXT("Connecting to %s..."), *Target);
+	bAwaitingDeviceAuthorization = false;
+	DeviceUserCode.Reset();
+	DeviceVerificationUrl.Reset();
+	DeviceVerificationUrlComplete.Reset();
+	const FString ConfiguredClientId = ResolveConfiguredGithubClientId();
 	TSharedPtr<FMcpMultipass> MultipassPtr = GetOrCreateMultipass();
 	const FString InUrl = Target;
 	const FString InConnectionId = EffectiveConnectionId();
@@ -437,7 +611,7 @@ void AMcpNewsFeedActor::Connect()
 	const bool bWaitForSpawnedServer = BundledServer.WasSpawned();
 	TWeakObjectPtr<AMcpNewsFeedActor> WeakThis(this);
 
-	Async(EAsyncExecution::Thread, [WeakThis, MultipassPtr, InUrl, InConnectionId, bFetchFeed, InMode, bWaitForSpawnedServer]()
+	Async(EAsyncExecution::Thread, [WeakThis, MultipassPtr, InUrl, InConnectionId, bFetchFeed, InMode, bWaitForSpawnedServer, ConfiguredClientId]()
 	{
 		bool bSuccess = false;
 		FString Message;
@@ -455,6 +629,14 @@ void AMcpNewsFeedActor::Connect()
 		}
 		else
 		{
+			// CLI/config public client IDs use the device authorization grant (no client secret).
+			if (InMode == EMcpFeedMode::Repositories && Profile.Id == TEXT("github") && !ConfiguredClientId.IsEmpty())
+			{
+				FMcpClientConfig Client;
+				Client.ClientId = ConfiguredClientId;
+				Client.bUseDeviceFlow = true;
+				Profile.Client = Client;
+			}
 			FString ResolvedId;
 			if (MultipassPtr->Connect(Profile, ResolvedId, Error, InConnectionId))
 			{
@@ -490,6 +672,10 @@ void AMcpNewsFeedActor::Connect()
 				return;
 			}
 			Actor->EndOperation();
+			Actor->bAwaitingDeviceAuthorization = false;
+			Actor->DeviceUserCode.Reset();
+			Actor->DeviceVerificationUrl.Reset();
+			Actor->DeviceVerificationUrlComplete.Reset();
 			Actor->bConnected = bSuccess;
 			Actor->StatusText = bSuccess
 				? FString::Printf(TEXT("Connected: %s"), *Actor->EffectiveTarget())
@@ -756,4 +942,24 @@ bool AMcpNewsFeedActor::IsBusy() const
 bool AMcpNewsFeedActor::IsConnected() const
 {
 	return bConnected;
+}
+
+bool AMcpNewsFeedActor::IsAwaitingDeviceAuthorization() const
+{
+	return bAwaitingDeviceAuthorization;
+}
+
+FString AMcpNewsFeedActor::GetDeviceUserCode() const
+{
+	return DeviceUserCode;
+}
+
+FString AMcpNewsFeedActor::GetDeviceVerificationUrl() const
+{
+	return DeviceVerificationUrl;
+}
+
+FString AMcpNewsFeedActor::GetNoticeText() const
+{
+	return NoticeText;
 }

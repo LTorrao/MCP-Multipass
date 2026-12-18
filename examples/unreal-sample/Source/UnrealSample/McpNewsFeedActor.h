@@ -9,6 +9,7 @@
 #include "McpNewsFeedActor.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMcpNewsFeedCompleted, bool, bSuccess, FString, Message);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMcpDeviceAuthorizationReady, FString, UserCode, FString, VerificationUrl);
 
 /** Which feed the actor loads: posts (posts_list/posts_get) or GitHub repositories. */
 UENUM(BlueprintType)
@@ -59,9 +60,9 @@ class UNREALSAMPLE_API AMcpNewsFeedActor : public AActor
 public:
 	AMcpNewsFeedActor();
 
-	/** Feed mode: Posts (default) or Repositories. Overridable with -mcpfeedmode=posts|repos. */
+	/** Feed mode: Repositories (default, GitHub device flow) or Posts. Overridable with -mcpfeedmode=posts|repos. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MCP News Feed")
-	EMcpFeedMode FeedMode = EMcpFeedMode::Posts;
+	EMcpFeedMode FeedMode = EMcpFeedMode::Repositories;
 
 	/**
 	 * MCP target exposing posts_list / posts_get (Posts mode) or a repository listing tool
@@ -96,6 +97,26 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "MCP News Feed")
 	FMcpNewsFeedCompleted OnPostOpened;
+
+	/** Broadcast when the device flow returns a user code and verification URL to show in UI/HUD. */
+	UPROPERTY(BlueprintAssignable, Category = "MCP News Feed")
+	FMcpDeviceAuthorizationReady OnDeviceAuthorizationReady;
+
+	/** Current device-flow user code to display (empty when not waiting for authorization). */
+	UPROPERTY(BlueprintReadOnly, Category = "MCP News Feed")
+	FString DeviceUserCode;
+
+	/** Current device-flow verification URL to display. */
+	UPROPERTY(BlueprintReadOnly, Category = "MCP News Feed")
+	FString DeviceVerificationUrl;
+
+	/** Current device-flow verification_uri_complete when the provider supplies one. */
+	UPROPERTY(BlueprintReadOnly, Category = "MCP News Feed")
+	FString DeviceVerificationUrlComplete;
+
+	/** Non-fatal configuration notice shown in the HUD (e.g. fallback to the local posts feed). */
+	UPROPERTY(BlueprintReadOnly, Category = "MCP News Feed")
+	FString NoticeText;
 
 	UFUNCTION(BlueprintCallable, Category = "MCP News Feed")
 	void Connect();
@@ -148,6 +169,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MCP News Feed")
 	bool IsConnected() const;
 
+	UFUNCTION(BlueprintPure, Category = "MCP News Feed")
+	bool IsAwaitingDeviceAuthorization() const;
+
+	UFUNCTION(BlueprintPure, Category = "MCP News Feed")
+	FString GetDeviceUserCode() const;
+
+	UFUNCTION(BlueprintPure, Category = "MCP News Feed")
+	FString GetDeviceVerificationUrl() const;
+
+	UFUNCTION(BlueprintPure, Category = "MCP News Feed")
+	FString GetNoticeText() const;
+
 	/** Parses the posts_list JSON array text into post summaries. Also used by the smoke test. */
 	UFUNCTION(BlueprintCallable, Category = "MCP News Feed")
 	static bool ParsePostSummaries(const FString& JsonText, TArray<FMcpNewsPost>& OutPosts);
@@ -176,11 +209,18 @@ private:
 	TSharedPtr<FMcpMultipass> GetOrCreateMultipass();
 	FString EffectiveTarget() const;
 	FString EffectiveConnectionId() const;
+	FString ResolveConfiguredGithubClientId() const;
+	FString ResolveGithubClientId() const;
+	FString ResolveOAuthHost() const;
+	static bool IsPlaceholderClientId(const FString& Value);
 	bool TryBeginOperation(FString& OutError);
 	void EndOperation();
 
 	TSharedPtr<FMcpMultipass> Multipass;
 	FString CommandLineNewsUrl;
+	FString CommandLineClientId;
+	FString CommandLineOAuthHost;
+	bool bAwaitingDeviceAuthorization = false;
 	TAtomic<bool> bBusy{ false };
 	TArray<FMcpNewsPost> Posts;
 	int32 SelectedIndex = 0;

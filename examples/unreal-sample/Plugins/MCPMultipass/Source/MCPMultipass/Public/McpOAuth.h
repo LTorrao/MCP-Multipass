@@ -82,3 +82,49 @@ MCPMULTIPASS_API bool McpRegisterDynamicClient(
 	const FMcpDynamicClientRegistration& Request,
 	FMcpClientConfig& OutClient,
 	FMcpError& OutError);
+
+struct MCPMULTIPASS_API FMcpDeviceAuthorizationRequest
+{
+	FString ClientId;
+	FString Scope;
+};
+
+/** Requests a device code from the device authorization endpoint (RFC 8628 section 3.1-3.2). */
+MCPMULTIPASS_API bool McpRequestDeviceAuthorization(
+	const FString& DeviceAuthorizationEndpoint,
+	const FMcpDeviceAuthorizationRequest& Request,
+	FMcpDeviceAuthorization& OutAuthorization,
+	FMcpError& OutError);
+
+struct MCPMULTIPASS_API FMcpDeviceTokenRequest
+{
+	FString TokenEndpoint;
+	FString ClientId;
+	FString DeviceCode;
+};
+
+enum class EMcpDevicePollStatus : uint8
+{
+	Success,
+	AuthorizationPending,
+	SlowDown
+};
+
+/** Performs one token-endpoint poll for a device code (RFC 8628 section 3.4-3.5). */
+MCPMULTIPASS_API bool McpPollDeviceTokenOnce(
+	const FMcpDeviceTokenRequest& Request,
+	FMcpTokenSet& OutTokens,
+	EMcpDevicePollStatus& OutStatus,
+	FMcpError& OutError);
+
+/**
+ * Polls the token endpoint until the user authorizes, the device code expires, or an
+ * error occurs. Honors interval and increases it by 5 seconds on slow_down.
+ */
+MCPMULTIPASS_API bool McpPollDeviceToken(
+	const FMcpDeviceTokenRequest& Request,
+	double InitialIntervalSeconds,
+	double ExpiresInSeconds,
+	TFunctionRef<void(EMcpDevicePollStatus, double)> OnPollStatus,
+	FMcpTokenSet& OutTokens,
+	FMcpError& OutError);

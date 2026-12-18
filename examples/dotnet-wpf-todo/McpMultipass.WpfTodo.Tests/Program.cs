@@ -1,0 +1,402 @@
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using McpMultipass.WpfTodo;
+
+namespace McpMultipass.WpfTodo.Tests;
+
+internal static class Check
+{
+    public static void True(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new Exception(message);
+        }
+    }
+
+    public static void Equal<T>(T expected, T actual, string message)
+    {
+        if (!EqualityComparer<T>.Default.Equals(expected, actual))
+        {
+            throw new Exception($"{message}: expected '{expected}', got '{actual}'");
+        }
+    }
+
+    public static async Task<TException> ThrowsAsync<TException>(
+        Func<Task> action,
+        string? messageContains = null) where TException : Exception
+    {
+        try
+        {
+            await action();
+        }
+        catch (TException error)
+        {
+            if (messageContains is not null &&
+                !error.Message.Contains(messageContains, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new Exception(
+                    $"Expected {typeof(TException).Name} message to contain '{messageContains}', got '{error.Message}'");
+            }
+            return error;
+        }
+        catch (Exception error)
+        {
+            throw new Exception($"Expected {typeof(TException).Name}, got {error.GetType().Name}: {error.Message}");
+        }
+        throw new Exception($"Expected {typeof(TException).Name}, but no exception was thrown");
+    }
+}
+
+internal sealed class TempDirectory : IDisposable
+{
+    public string Path { get; }
+
+    public TempDirectory()
+    {
+        Path = System.IO.Path.Combine(
+            System.IO.Path.GetTempPath(),
+            "mcp-multipass-wpftodo-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(Path))
+            {
+                Directory.Delete(Path, recursive: true);
+            }
+        }
+        catch
+        {
+            // Best effort scratch cleanup.
+        }
+    }
+}
+
+internal static class TestEnvironment
+{
+    public static string FindRepoRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            if (File.Exists(System.IO.Path.Combine(directory.FullName, "examples", "custom-mcp-server", "src", "server.ts")))
+            {
+                return directory.FullName;
+            }
+            directory = directory.Parent;
+        }
+        throw new Exception("Could not locate repository root from test output directory");
+    }
+
+    public static int FreePort()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
+}
+
+internal sealed class NodeServer : IAsyncDisposable
+{
+    private readonly Process _process;
+    private readonly Task<string> _stdout;
+    private readonly Task<string> _stderr;
+    public string BaseUrl { get; }
+
+    private NodeServer(Process process, Task<string> stdout, Task<string> stderr, string baseUrl)
+    {
+        _process = process;
+        _stdout = stdout;
+        _stderr = stderr;
+        BaseUrl = baseUrl;
+    }
+
+    public static async Task<NodeServer> StartAsync(string repoRoot)
+    {
+        var port = TestEnvironment.FreePort();
+        var scriptPath = System.IO.Path.Combine(repoRoot, "examples", "custom-mcp-server", "src", "server.ts");
+        var info = new ProcessStartInfo("node")
+        {
+            WorkingDirectory = repoRoot,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        info.ArgumentList.Add(scriptPath);
+        info.Environment["PORT"] = port.ToString();
+        info.Environment["MCP_PORT"] = port.ToString();
+        var process = Process.Start(info) ?? throw new Exception("Could not start node fixture server");
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        var baseUrl = $"http://127.0.0.1:{port}";
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (DateTime.UtcNow < deadline)
+            {
+                if (process.HasExited)
+                {
+                    throw new Exception($"Fixture process exited early ({process.ExitCode}): {await stderr}");
+                }
+                try
+                {
+                    using var response = await http.GetAsync($"{baseUrl}/health");
+                    if (response.IsSuccessStatusCode)
+                    {
+                        return new NodeServer(process, stdout, stderr, baseUrl);
+                    }
+                }
+                catch
+                {
+                    // Retry until the deadline.
+                }
+                await Task.Delay(100);
+            }
+            throw new Exception($"Fixture server at {baseUrl} did not become healthy");
+        }
+        catch
+        {
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+            }
+            catch
+            {
+                // Ignore cleanup failure.
+            }
+            throw;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (!_process.HasExited)
+            {
+                _process.Kill(entireProcessTree: true);
+                await _process.WaitForExitAsync();
+            }
+        }
+        catch
+        {
+            // Best effort process cleanup.
+        }
+        _process.Dispose();
+        await Task.WhenAny(Task.WhenAll(_stdout, _stderr), Task.Delay(500));
+    }
+}
+
+internal static class Program
+{
+    private static async Task<int> Main()
+    {
+        var tests = new List<(string Name, Func<Task> Run)>
+        {
+            ("TaskStore persists tasks and pending remote deletes", TestTaskStorePersistenceAsync),
+            ("Offline: sync fails without connection while local CRUD works", TestOfflineBehaviorAsync),
+            ("Connect lists tasks tools from the custom MCP server", TestConnectListsToolsAsync),
+            ("Sync pushes creates, edits, and deletes to the server", TestSyncPushAsync),
+            ("Sync pulls remote tasks and removals into local stores", TestSyncPullAsync),
+        };
+
+        var passed = 0;
+        var failed = 0;
+        foreach (var test in tests)
+        {
+            try
+            {
+                await test.Run();
+                passed++;
+                Console.WriteLine($"PASS: {test.Name}");
+            }
+            catch (Exception error)
+            {
+                failed++;
+                Console.Error.WriteLine($"FAIL: {test.Name}: {error.Message}");
+            }
+        }
+        Console.WriteLine($"{passed}/{tests.Count} tests passed");
+        return failed == 0 ? 0 : 1;
+    }
+
+    private static async Task<TaskSyncService> ConnectAsync(TaskStore store, string vaultDir, NodeServer server)
+    {
+        var service = new TaskSyncService(store, vaultDir);
+        await service.ConnectAsync($"{server.BaseUrl}/mcp");
+        return service;
+    }
+
+    private static Task TestTaskStorePersistenceAsync()
+    {
+        using var temp = new TempDirectory();
+        var tasksPath = Path.Combine(temp.Path, "tasks.json");
+        var store = new TaskStore(tasksPath);
+        var buy = store.Add("Buy milk", "2% organic");
+        var report = store.Add("Write report");
+        store.SetDone(buy.Id, true);
+        store.Update(report.Id, "Write quarterly report", "Due Friday");
+        var synced = store.Add("Already synced");
+        store.MarkPushed(store.FindById(synced.Id)!, "task-99");
+        store.Delete(synced.Id);
+        Check.True(store.PendingRemoteDeletes.Contains("task-99"), "Pending remote delete recorded");
+        Check.True(store.FindById(synced.Id) is null, "Deleted task is gone locally");
+
+        var reloaded = new TaskStore(tasksPath);
+        Check.Equal(2, reloaded.Tasks.Count, "Reloaded task count");
+        var reloadedBuy = reloaded.FindById(buy.Id);
+        Check.True(reloadedBuy is not null, "Buy milk reloaded");
+        Check.Equal("Buy milk", reloadedBuy!.Title, "Reloaded title");
+        Check.Equal("2% organic", reloadedBuy.Notes, "Reloaded notes");
+        Check.True(reloadedBuy.Done, "Reloaded done flag");
+        Check.True(reloadedBuy.Dirty, "Done toggle stays dirty until synced");
+        var reloadedReport = reloaded.FindById(report.Id);
+        Check.True(reloadedReport is not null, "Report reloaded");
+        Check.Equal("Write quarterly report", reloadedReport!.Title, "Reloaded edited title");
+        Check.Equal("Due Friday", reloadedReport.Notes, "Reloaded edited notes");
+        Check.Equal(1, reloaded.PendingRemoteDeletes.Count, "Pending remote delete reloaded");
+        Check.Equal("task-99", reloaded.PendingRemoteDeletes[0], "Pending remote delete id reloaded");
+        return Task.CompletedTask;
+    }
+
+    private static async Task TestOfflineBehaviorAsync()
+    {
+        using var temp = new TempDirectory();
+        var store = new TaskStore(Path.Combine(temp.Path, "tasks.json"));
+        var service = new TaskSyncService(store, Path.Combine(temp.Path, "vault"));
+        Check.True(!service.IsConnected, "Service starts disconnected");
+
+        await Check.ThrowsAsync<SyncException>(() => service.SyncAsync(), "Not connected");
+
+        var task = store.Add("Works offline", "No connection required");
+        store.SetDone(task.Id, true);
+        store.Update(task.Id, "Still works offline", "");
+        Check.Equal("Still works offline", store.FindById(task.Id)!.Title, "Offline edit applied");
+        store.Delete(task.Id);
+        Check.Equal(0, store.Tasks.Count, "Offline delete applied");
+        var persisted = new TaskStore(Path.Combine(temp.Path, "tasks.json"));
+        Check.Equal(0, persisted.Tasks.Count, "Offline state persisted");
+    }
+
+    private static async Task TestConnectListsToolsAsync()
+    {
+        var repoRoot = TestEnvironment.FindRepoRoot();
+        await using var server = await NodeServer.StartAsync(repoRoot);
+        using var temp = new TempDirectory();
+        var store = new TaskStore(Path.Combine(temp.Path, "tasks.json"));
+        var service = await ConnectAsync(store, Path.Combine(temp.Path, "vault"), server);
+        Check.True(service.IsConnected, "Connected after ConnectAsync");
+        Check.Equal($"{server.BaseUrl}/mcp", service.ServerUrl, "Server URL recorded");
+
+        var tools = await service.ListToolsAsync();
+        var names = tools.Select(tool => tool.Name).ToList();
+        Check.True(names.Contains("tasks_list"), "tasks_list exposed");
+        Check.True(names.Contains("tasks_create"), "tasks_create exposed");
+        Check.True(names.Contains("tasks_update"), "tasks_update exposed");
+        Check.True(names.Contains("tasks_delete"), "tasks_delete exposed");
+        await service.DisconnectAsync();
+        Check.True(!service.IsConnected, "Disconnected after DisconnectAsync");
+    }
+
+    private static async Task TestSyncPushAsync()
+    {
+        var repoRoot = TestEnvironment.FindRepoRoot();
+        await using var server = await NodeServer.StartAsync(repoRoot);
+        using var temp = new TempDirectory();
+        using var tempPeer = new TempDirectory();
+
+        var storeA = new TaskStore(Path.Combine(temp.Path, "tasks.json"));
+        var serviceA = await ConnectAsync(storeA, Path.Combine(temp.Path, "vault"), server);
+
+        var milk = storeA.Add("Buy milk", "2% organic");
+        var report = storeA.Add("Write report");
+        var scratch = storeA.Add("Scratch task");
+        storeA.SetDone(scratch.Id, true);
+        storeA.Update(scratch.Id, "Scratch task renamed", "throwaway");
+        storeA.Delete(scratch.Id);
+
+        var push = await serviceA.SyncAsync();
+        Check.Equal(2, push.Pushed, "Two tasks created remotely");
+        Check.Equal(0, push.Updated, "No remote updates in first sync");
+        Check.Equal(0, push.Deleted, "No remote deletes in first sync");
+        Check.Equal(0, push.Pulled, "Nothing pulled in first sync");
+
+        // A second store pulls the same server and must see the pushed tasks.
+        var storeB = new TaskStore(Path.Combine(tempPeer.Path, "tasks.json"));
+        var serviceB = await ConnectAsync(storeB, Path.Combine(tempPeer.Path, "vault"), server);
+        var pull = await serviceB.SyncAsync();
+        Check.Equal(2, pull.Pulled, "Peer pulled both tasks");
+        var milkB = storeB.FindByRemoteId(storeA.FindById(milk.Id)!.RemoteId!);
+        Check.True(milkB is not null, "Peer has Buy milk");
+        Check.Equal("Buy milk", milkB!.Title, "Peer Buy milk title");
+        Check.Equal("2% organic", milkB.Notes, "Peer Buy milk notes");
+        Check.True(!milkB.Done, "Peer Buy milk still open");
+        Check.True(!milkB.Dirty, "Pulled task is not dirty");
+
+        // Local edit + done toggle propagate on the next sync.
+        storeA.SetDone(milk.Id, true);
+        storeA.Update(report.Id, "Write quarterly report", "Due Friday");
+        var edit = await serviceA.SyncAsync();
+        Check.Equal(2, edit.Updated, "Two remote updates pushed");
+        await serviceB.SyncAsync();
+        Check.True(storeB.FindByRemoteId(milkB.RemoteId!)!.Done, "Peer sees done flag after sync");
+        Check.Equal(
+            "Write quarterly report",
+            storeB.FindByRemoteId(storeA.FindById(report.Id)!.RemoteId!)!.Title,
+            "Peer sees edited title after sync");
+
+        // Local delete propagates as a remote delete.
+        storeA.Delete(report.Id);
+        var delete = await serviceA.SyncAsync();
+        Check.Equal(1, delete.Deleted, "One remote delete pushed");
+        await serviceB.SyncAsync();
+        Check.Equal(1, storeB.Tasks.Count, "Peer lost the deleted task");
+        await serviceA.DisconnectAsync();
+        await serviceB.DisconnectAsync();
+    }
+
+    private static async Task TestSyncPullAsync()
+    {
+        var repoRoot = TestEnvironment.FindRepoRoot();
+        await using var server = await NodeServer.StartAsync(repoRoot);
+        using var tempA = new TempDirectory();
+        using var tempB = new TempDirectory();
+
+        // Store A pushes one task; store B starts empty.
+        var storeA = new TaskStore(Path.Combine(tempA.Path, "tasks.json"));
+        var serviceA = await ConnectAsync(storeA, Path.Combine(tempA.Path, "vault"), server);
+        storeA.Add("Shared task", "created by A");
+        await serviceA.SyncAsync();
+
+        var storeB = new TaskStore(Path.Combine(tempB.Path, "tasks.json"));
+        var serviceB = await ConnectAsync(storeB, Path.Combine(tempB.Path, "vault"), server);
+        var pull = await serviceB.SyncAsync();
+        Check.Equal(1, pull.Pulled, "B pulled A's task");
+        var pulled = storeB.Tasks.Single(task => task.Title == "Shared task");
+        Check.Equal("created by A", pulled.Notes, "Pulled notes");
+        Check.True(pulled.RemoteId is not null, "Pulled task has a remote id");
+        Check.True(!pulled.Dirty, "Pulled task is not dirty");
+
+        // B deletes remotely; A's next sync removes its local copy.
+        storeB.Delete(pulled.Id);
+        var delete = await serviceB.SyncAsync();
+        Check.Equal(1, delete.Deleted, "B pushed a remote delete");
+        await serviceA.SyncAsync();
+        Check.Equal(0, storeA.Tasks.Count, "A removed the remotely deleted task locally");
+        await serviceA.DisconnectAsync();
+        await serviceB.DisconnectAsync();
+    }
+}

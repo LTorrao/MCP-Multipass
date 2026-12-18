@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>McpMultipass.WpfTodo</AssemblyName>
+    <RootNamespace>McpMultipass.WpfTodo</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="McpMultipass.WpfTodo.Tests\**" />
+    <None Remove="McpMultipass.WpfTodo.Tests\**" />
+    <Page Remove="McpMultipass.WpfTodo.Tests\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\packages\sdk-dotnet\src\McpMultipass.Sdk\McpMultipass.Sdk.csproj" />
+  </ItemGroup>
+
+</Project>

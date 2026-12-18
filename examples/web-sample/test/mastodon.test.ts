@@ -30,6 +30,10 @@ const POSTS = Array.from({ length: POST_COUNT }, (_, index) => {
     snippet: `Snippet ${number}`,
   };
 });
+const TAGS = [
+  { name: "introductions", url: "https://mastodon.example/tags/introductions", uses: 42, accounts: 7 },
+  { name: "mastodon", url: "https://mastodon.example/tags/mastodon", uses: 15, accounts: 4 },
+];
 
 interface WebSample {
   baseUrl: string;
@@ -42,6 +46,7 @@ interface FakeMastodonServer {
   baseUrl: string;
   seenTokens: string[];
   listCalls: Array<Record<string, unknown>>;
+  trendCalls: Array<Record<string, unknown>>;
   stop: () => Promise<void>;
 }
 
@@ -64,13 +69,14 @@ async function startFakeMastodonMcpServer(
   const acceptedToken = options.acceptedToken ?? MASTODON_TOKEN;
   const seenTokens: string[] = [];
   const listCalls: Array<Record<string, unknown>> = [];
+  const trendCalls: Array<Record<string, unknown>> = [];
   let baseUrl = "";
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", baseUrl || "http://127.0.0.1");
     if (req.method === "GET" && url.pathname === "/health") {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(
-        JSON.stringify({ status: "ok", tools: ["mastodon_list_posts", "mastodon_get_post"] }),
+        JSON.stringify({ status: "ok", tools: ["mastodon_list_posts", "mastodon_get_post", "mastodon_trending_tags"] }),
       );
       return;
     }
@@ -193,6 +199,14 @@ async function startFakeMastodonMcpServer(
                 required: ["id"],
               },
             },
+            {
+              name: "mastodon_trending_tags",
+              description: "List trending Mastodon hashtags",
+              inputSchema: {
+                type: "object",
+                properties: { limit: { type: "number" } },
+              },
+            },
           ],
         },
       };
@@ -213,6 +227,13 @@ async function startFakeMastodonMcpServer(
             jsonrpc: "2.0",
             id,
             result: { content: [{ type: "text", text: JSON.stringify(POSTS) }] },
+          };
+        } else if (name === "mastodon_trending_tags") {
+          trendCalls.push(args);
+          payload = {
+            jsonrpc: "2.0",
+            id,
+            result: { content: [{ type: "text", text: JSON.stringify(TAGS) }] },
           };
         } else if (name === "mastodon_get_post") {
           const postId = String(args.id ?? "");
@@ -251,6 +272,7 @@ async function startFakeMastodonMcpServer(
     baseUrl,
     seenTokens,
     listCalls,
+    trendCalls,
     stop: async () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
@@ -368,8 +390,8 @@ test("signed-out home shows the Mastodon sign-in button while keeping the local 
   }
 });
 
-test("connected Mastodon lists the 30 most recent posts, renders a post page, and sign-out clears tokens", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-mastodon-posts-"));
+test("connected Mastodon lists trending hashtags, renders a post page, and sign-out clears tokens", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-mastodon-trends-"));
   const vaultDir = join(dir, "vault");
   const fake = await startFakeMastodonMcpServer();
   let web: WebSample | null = null;
@@ -382,19 +404,22 @@ test("connected Mastodon lists the 30 most recent posts, renders a post page, an
     const homeResponse = await fetch(`${web.baseUrl}/`);
     assert.equal(homeResponse.status, 200);
     const home = await homeResponse.text();
-    assert.match(home, /@judge@example\.social/);
-    assert.match(home, /2026-02-/);
-    assert.match(home, /Snippet 1/);
-    assert.match(home, /href="\/status\/post-1"/);
-    assert.equal(Array.from(home.matchAll(/href="\/status\/post-/g)).length, POST_COUNT);
+    assert.match(home, /#introductions/);
+    assert.match(home, /#mastodon/);
+    assert.match(home, /href="https:\/\/mastodon\.example\/tags\/introductions"/);
+    assert.match(home, /42 posts/);
+    assert.match(home, /7 people today/);
     assert.match(home, /Sign out/);
     assert.doesNotMatch(home, /Sign in with Mastodon/);
+    // The home page no longer lists the account's posts.
+    assert.doesNotMatch(home, /href="\/status\/post-1"/);
     assert.equal(home.includes(MASTODON_TOKEN), false);
     assert.equal(fake.seenTokens.includes(MASTODON_TOKEN), true);
-    assert.equal(fake.listCalls.length > 0, true);
-    for (const call of fake.listCalls) {
-      assert.equal(call.limit, 30);
+    assert.equal(fake.trendCalls.length > 0, true);
+    for (const call of fake.trendCalls) {
+      assert.equal(call.limit, 20);
     }
+    assert.equal(fake.listCalls.length, 0);
 
     const postResponse = await fetch(`${web.baseUrl}/status/post-1`);
     assert.equal(postResponse.status, 200);
@@ -402,7 +427,7 @@ test("connected Mastodon lists the 30 most recent posts, renders a post page, an
     assert.match(post, /@judge@example\.social/);
     assert.match(post, /2026-02-/);
     assert.match(post, /Full text of Mastodon post 1 for the connected judge account\./);
-    assert.match(post, /Back to your posts/);
+    assert.match(post, /Back to the blog/);
     assert.equal(post.includes(MASTODON_TOKEN), false);
 
     const missingResponse = await fetch(`${web.baseUrl}/status/does-not-exist`);
@@ -427,7 +452,7 @@ test("connected Mastodon lists the 30 most recent posts, renders a post page, an
 
     const signedOutHome = await (await fetch(`${web.baseUrl}/`)).text();
     assert.match(signedOutHome, /Sign in with Mastodon/);
-    assert.doesNotMatch(signedOutHome, /Full text of Mastodon post/);
+    assert.doesNotMatch(signedOutHome, /#introductions/);
   } finally {
     if (web) await web.stop();
     await fake.stop();

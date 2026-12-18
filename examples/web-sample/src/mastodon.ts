@@ -1,11 +1,11 @@
 import type { StoredTokenSet } from "../../../packages/token-vault/src/index.ts";
 import { findConnection, parseJson, resultText } from "./blog.ts";
-import type { BlogHost, MastodonHomeState, MastodonPost, MastodonPostSummary } from "./blog.ts";
+import type { BlogHost, MastodonHomeState, MastodonPost, MastodonTagSummary } from "./blog.ts";
 import { resolveMastodonMcpUrl } from "./mastodon-mcp.ts";
 
 export const MASTODON_CONNECTION_ID = "mastodon";
 export const MASTODON_SCOPES = ["read:statuses", "read:accounts"];
-const MASTODON_POSTS_LIMIT = 30;
+const MASTODON_TAGS_LIMIT = 20;
 
 export function mastodonCallbackUrl(env: Record<string, string | undefined>): string {
   const configured = env.MASTODON_CALLBACK_URL?.trim();
@@ -67,16 +67,18 @@ function stringField(record: Record<string, unknown>, ...keys: string[]): string
   return "";
 }
 
-function normalizePostSummary(raw: unknown, index: number): MastodonPostSummary {
+function normalizeTagSummary(raw: unknown): MastodonTagSummary {
   const record =
     typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
-  const text = stringField(record, "text");
+  const count = (value: unknown): number => {
+    const parsed = typeof value === "number" ? value : Number.parseInt(String(value ?? ""), 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  };
   return {
-    id: stringField(record, "id") || `post-${index + 1}`,
-    author: stringField(record, "author"),
-    createdAt: stringField(record, "createdAt", "created_at", "date"),
+    name: stringField(record, "name"),
     url: stringField(record, "url"),
-    snippet: stringField(record, "snippet") || text,
+    uses: count(record.uses),
+    accounts: count(record.accounts),
   };
 }
 
@@ -191,18 +193,18 @@ export async function ensureMastodonConnection(host: BlogHost): Promise<Mastodon
   }
 }
 
-export async function loadMastodonPosts(
+export async function loadMastodonTrendingTags(
   host: BlogHost,
   connectionId: string,
-): Promise<MastodonPostSummary[]> {
-  const result = await host.multipass.tools.call(connectionId, "mastodon_list_posts", {
-    limit: MASTODON_POSTS_LIMIT,
+): Promise<MastodonTagSummary[]> {
+  const result = await host.multipass.tools.call(connectionId, "mastodon_trending_tags", {
+    limit: MASTODON_TAGS_LIMIT,
   });
-  const parsed = parseJson(resultText(result), "mastodon_list_posts");
+  const parsed = parseJson(resultText(result), "mastodon_trending_tags");
   if (!Array.isArray(parsed)) {
-    throw new Error("mastodon_list_posts did not return a list of posts");
+    throw new Error("mastodon_trending_tags did not return a list of hashtags");
   }
-  return parsed.map((item, index) => normalizePostSummary(item, index));
+  return parsed.map((item) => normalizeTagSummary(item));
 }
 
 export async function loadMastodonPost(
@@ -235,8 +237,8 @@ export async function loadMastodonPost(
 
 /**
  * Always returns a Mastodon home state (the preset needs no env credentials);
- * signed-out when there is no usable connection, otherwise the 30 most recent
- * posts of the connected account.
+ * signed-out when there is no usable connection, otherwise the instance's
+ * trending hashtags.
  */
 export async function loadMastodonHomeState(host: BlogHost): Promise<MastodonHomeState> {
   const connection = await ensureMastodonConnection(host);
@@ -244,17 +246,17 @@ export async function loadMastodonHomeState(host: BlogHost): Promise<MastodonHom
     return {
       configured: true,
       connected: false,
-      posts: [],
+      tags: [],
       ...(connection.error !== undefined ? { error: connection.error } : {}),
     };
   }
   try {
-    const posts = await loadMastodonPosts(host, connection.connectionId);
-    return { configured: true, connected: true, posts };
+    const tags = await loadMastodonTrendingTags(host, connection.connectionId);
+    return { configured: true, connected: true, tags };
   } catch (error) {
     if (isMastodonAuthFailure(error)) {
       await clearMastodonSession(host, connection.connectionId);
     }
-    return { configured: true, connected: false, posts: [], error: publicMastodonError(error) };
+    return { configured: true, connected: false, tags: [], error: publicMastodonError(error) };
   }
 }

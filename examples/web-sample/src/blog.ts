@@ -34,12 +34,11 @@ export interface GmailHomeState {
   error?: string;
 }
 
-export interface MastodonPostSummary {
-  id: string;
-  author: string;
-  createdAt: string;
+export interface MastodonTagSummary {
+  name: string;
   url: string;
-  snippet: string;
+  uses: number;
+  accounts: number;
 }
 
 export interface MastodonPost {
@@ -53,7 +52,7 @@ export interface MastodonPost {
 export interface MastodonHomeState {
   configured: boolean;
   connected: boolean;
-  posts: MastodonPostSummary[];
+  tags: MastodonTagSummary[];
   error?: string;
 }
 
@@ -434,29 +433,32 @@ export function renderMastodonSignInSection(mastodon: MastodonHomeState): string
     : "";
   return `<section class="mail-section" id="mastodon-section" aria-label="Mastodon">
         <h2>Mastodon</h2>
-        <p class="hint">Sign in with your Mastodon account to read your 30 most recent posts here.</p>${error}
+        <p class="hint">Sign in with your Mastodon account to see the trending hashtags on your instance.</p>${error}
         <button id="mastodon-signin" type="button">Sign in with Mastodon</button>
         <p id="mastodon-status" class="message" aria-live="polite"></p>
       </section>`;
 }
 
-export function renderMastodonPostsSection(mastodon: MastodonHomeState): string {
+export function renderMastodonTagsSection(mastodon: MastodonHomeState): string {
   const items =
-    mastodon.posts.length === 0
-      ? `\n        <p class="hint">Your account has no posts to show.</p>`
-      : `\n        <ul class="mail-list">${mastodon.posts
-          .map(
-            (post) => `\n          <li class="mail-item">
-            <h3 class="mail-subject"><a href="/status/${encodeURIComponent(post.id)}">${escapeHtml(post.author || "Mastodon post")}</a></h3>
-            ${post.createdAt ? `<p class="mail-meta"><time datetime="${escapeHtml(post.createdAt)}">${escapeHtml(post.createdAt)}</time></p>` : ""}
-            <p class="mail-snippet">${escapeHtml(post.snippet)}</p>
-          </li>`,
-          )
+    mastodon.tags.length === 0
+      ? `\n        <p class="hint">No trending hashtags right now.</p>`
+      : `\n        <ul class="mail-list">${mastodon.tags
+          .map((tag) => {
+            const label = `#${escapeHtml(tag.name)}`;
+            const heading = tag.url
+              ? `<a href="${escapeHtml(tag.url)}" target="_blank" rel="noopener noreferrer">${label}</a>`
+              : label;
+            return `\n          <li class="mail-item">
+            <h3 class="mail-subject">${heading}</h3>
+            <p class="mail-meta">${tag.uses} posts &middot; ${tag.accounts} people today</p>
+          </li>`;
+          })
           .join("")}
         </ul>`;
-  return `<section class="mail-section" id="mastodon-section" aria-label="Mastodon posts">
+  return `<section class="mail-section" id="mastodon-section" aria-label="Mastodon trending hashtags">
         <div class="mail-header">
-          <h2>Mastodon</h2>
+          <h2>Mastodon trending hashtags</h2>
           <button id="mastodon-signout" type="button">Sign out</button>
         </div>
         <p id="mastodon-status" class="message" aria-live="polite"></p>${items}
@@ -464,7 +466,7 @@ export function renderMastodonPostsSection(mastodon: MastodonHomeState): string 
 }
 
 function renderMastodonHomeSection(mastodon: MastodonHomeState): string {
-  return mastodon.connected ? renderMastodonPostsSection(mastodon) : renderMastodonSignInSection(mastodon);
+  return mastodon.connected ? renderMastodonTagsSection(mastodon) : renderMastodonSignInSection(mastodon);
 }
 
 export function renderHomePage(
@@ -510,7 +512,7 @@ export function renderMastodonPostPage(post: MastodonPost): string {
     : "";
   const heading = post.author ? `Post by ${escapeHtml(post.author)}` : "Mastodon post";
   const body = `      <article class="post mail-message">
-        <p class="back-link"><a href="/">&larr; Back to your posts</a></p>
+        <p class="back-link"><a href="/">&larr; Back to the blog</a></p>
         <h1>${heading}</h1>
         <p class="mail-meta">${post.createdAt ? `<time datetime="${escapeHtml(post.createdAt)}">${escapeHtml(post.createdAt)}</time>` : ""}</p>
         <div class="post-body">

@@ -24,7 +24,7 @@ S6 — Game.
 
 ## Tasks
 
-T1 | S4, S5 | inline | Add `posts` and `tasks` toolsets to the local custom MCP server (test-first) | commit: pending
+T1 | S4, S5 | inline | Add `posts` and `tasks` toolsets to the local custom MCP server (test-first) | commit: e7cca6a
 T2 | S4 | worker | Blog skin for the TypeScript web sample: site UI, Integrations page, posts-over-MCP CMS (local + Notion sync), GitHub feedback | commit: pending
 T3 | S5 | worker | WPF todo desktop app (`examples/dotnet-wpf-todo`) with MCP task sync | commit: pending
 T4 | S3, S6 | worker | Verify `MCPMultipass` plugin on UE 5.9.0-preview-1; restructure for packaging; headless smoke | commit: pending

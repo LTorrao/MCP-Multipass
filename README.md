@@ -35,7 +35,7 @@ The submission is a **working MVP demo and public repository**. The demo video i
 
 ## Run the MVP locally
 
-Requirements: Node.js v24+ (no `npm install` needed — the TypeScript code has zero external dependencies), the .NET 9/10 SDK for the C# sample, and Unreal Engine 5.7 for the Unreal sample. All commands run from the repository root.
+Requirements: Node.js v24+ (no `npm install` needed — the TypeScript code has zero external dependencies), the .NET 9/10 SDK for the C# sample, and Unreal Engine 5.9 for the Unreal sample. All commands run from the repository root.
 
 ### TypeScript web sample — proves all six criteria
 
@@ -58,17 +58,17 @@ dotnet run --project examples/dotnet-sample/DotnetSample.csproj -- --url http://
 
 See `examples/dotnet-sample/README.md` for GitHub/Notion/generic-URL options.
 
-### Unreal Engine 5.7 sample
+### Unreal Engine 5.9 sample
 
 ```bash
 # Build (from the repository root)
-"C:/Program Files/Epic Games/UE_5.7/Engine/Build/BatchFiles/Build.bat" UnrealSampleEditor Win64 Development -project="X:/MCP-Multipass/examples/unreal-sample/UnrealSample.uproject" -waitmutex
+"X:/UnrealEngine-5.9.0-preview-1/Engine/Build/BatchFiles/Build.bat" UnrealSampleEditor Win64 Development -project="X:/MCP-Multipass/examples/unreal-sample/UnrealSample.uproject" -waitmutex
 
 # Headless smoke run against the local custom MCP server
-"C:/Program Files/Epic Games/UE_5.7/Engine/Binaries/Win64/UnrealEditor.exe" "X:/MCP-Multipass/examples/unreal-sample/UnrealSample.uproject" -game -nullrhi -nosound -stdout -unattended -log -mcpsmoketest=http://127.0.0.1:8786/mcp
+"X:/UnrealEngine-5.9.0-preview-1/Engine/Binaries/Win64/UnrealEditor.exe" "X:/MCP-Multipass/examples/unreal-sample/UnrealSample.uproject" -game -nullrhi -nosound -stdout -unattended -log -mcpsmoketest=http://127.0.0.1:8786/mcp
 ```
 
-Expected: `MCP SMOKE TEST PASS: 3 tools; echo -> hello from unreal`. See `examples/unreal-sample/README.md` and `packages/unreal-plugin/README.md`.
+Expected: `MCP SMOKE TEST PASS: 9 tools; echo -> hello from unreal`. See `examples/unreal-sample/README.md` and `examples/unreal-sample/Plugins/MCPMultipass/README.md`.
 
 ### Tests and smoke checks
 
@@ -549,6 +549,6 @@ MCPMultipass/
 
 - **License:** Apache 2.0 (`LICENSE`).
 - **Reference implementation:** TypeScript on Node.js (Node 24, npm) for the initial SDK, plus the web sample.
-- **Cross-language samples:** native C# SDK + app (.NET 9/10 SDK installed) and native C++ Unreal Engine plugin + game (Unreal Engine 5.7 installed).
+- **Cross-language samples:** native C# SDK + app (.NET 9/10 SDK installed) and native C++ Unreal Engine plugin + game (Unreal Engine 5.9 installed).
 - **Architecture:** fully self-hosted deployment without dependence on a centralized commercial gateway; browser applications use a backend-for-frontend for sensitive token management.
 - **AI independence:** no AI model or AI service is required anywhere in the MVP flows.

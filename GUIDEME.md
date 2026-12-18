@@ -29,10 +29,10 @@ Read in this order:
 |---|---|
 | `packages/core`, `discovery`, `oauth`, `mcp-client`, `token-vault`, `sdk-js` | TypeScript reference SDK (the full six MVP criteria) |
 | `packages/sdk-dotnet` | Native C# SDK (core subset) |
-| `packages/unreal-plugin` | Native Unreal C++ plugin (minimal subset) |
+| `examples/unreal-sample/Plugins/MCPMultipass` | Native Unreal C++ plugin (minimal subset) |
 | `examples/web-sample` | TypeScript web sample (browser page + tiny Node server) |
 | `examples/dotnet-sample` | C# console sample |
-| `examples/unreal-sample` | Unreal Engine 5.7 C++ sample project |
+| `examples/unreal-sample` | Unreal Engine 5.9 C++ sample project |
 | `examples/custom-mcp-server` | Deterministic local MCP server (no auth) used by tests and demos |
 | `tests/fixtures/oauth-test-server` | Local OAuth 2.1 test server (PKCE, DCR, refresh) |
 | `tests/` | unit, integration, conformance, security, interop suites |
@@ -44,7 +44,7 @@ Read in this order:
 
 - **Node.js v24+** — required for the TypeScript SDK, web sample, local servers, and test suites. No `npm install` needed for the TypeScript code (zero external dependencies).
 - **.NET SDK 9 or 10** — for the C# sample and SDK tests.
-- **Unreal Engine 5.7** (Windows) — only for the Unreal sample.
+- **Unreal Engine 5.9** (Windows) — only for the Unreal sample.
 - Optional: a **GitHub OAuth App** (Client ID + Secret) if you want to try the real GitHub MCP server; **Notion** needs no credentials (dynamic client registration).
 
 ## 3. Platform 1 — TypeScript web sample (start here)
@@ -118,19 +118,19 @@ dotnet run --project packages/sdk-dotnet/tests/McpMultipass.Sdk.Tests/McpMultipa
 # expect: 8/8 tests passed
 ```
 
-## 5. Platform 3 — Unreal Engine 5.7 sample (native C++ plugin)
+## 5. Platform 3 — Unreal Engine 5.9 sample (native C++ plugin)
 
 **Quickest check — headless smoke test.** Keep the custom MCP server running on 8786, then:
 
 ```bat
-"C:\Program Files\Epic Games\UE_5.7\Engine\Build\BatchFiles\Build.bat" UnrealSampleEditor Win64 Development -Project="<your clone>\examples\unreal-sample\UnrealSample.uproject" -WaitMutex
+"X:\UnrealEngine-5.9.0-preview-1\Engine\Build\BatchFiles\Build.bat" UnrealSampleEditor Win64 Development -Project="<your clone>\examples\unreal-sample\UnrealSample.uproject" -WaitMutex
 
-"C:\Program Files\Epic Games\UE_5.7\Engine\Binaries\Win64\UnrealEditor.exe" "<your clone>\examples\unreal-sample\UnrealSample.uproject" -game -nullrhi -nosound -stdout -unattended -log -mcpsmoketest=http://127.0.0.1:8786/mcp
+"X:\UnrealEngine-5.9.0-preview-1\Engine\Binaries\Win64\UnrealEditor.exe" "<your clone>\examples\unreal-sample\UnrealSample.uproject" -game -nullrhi -nosound -stdout -unattended -log -mcpsmoketest=http://127.0.0.1:8786/mcp
 ```
 
-Expected in the log: `MCP SMOKE TEST PASS: 3 tools; echo -> hello from unreal`.
+Expected in the log: `MCP SMOKE TEST PASS: 9 tools; echo -> hello from unreal`.
 
-**Interactive run:** open `examples/unreal-sample/UnrealSample.uproject` in Unreal Editor 5.7, place an **MCP Multipass Sample Actor** in the level, set its `Target` to `github`, `notion`, or `http://127.0.0.1:8786/mcp`, then use its Blueprint-callable functions: `Connect` → `ListTools` → `CallTool` → `Disconnect`. Results arrive on the game thread via `OnConnectCompleted` / `OnListToolsCompleted` / `OnCallToolCompleted`.
+**Interactive run:** open `examples/unreal-sample/UnrealSample.uproject` in Unreal Editor 5.9, place an **MCP Multipass Sample Actor** in the level, set its `Target` to `github`, `notion`, or `http://127.0.0.1:8786/mcp`, then use its Blueprint-callable functions: `Connect` → `ListTools` → `CallTool` → `Disconnect`. Results arrive on the game thread via `OnConnectCompleted` / `OnListToolsCompleted` / `OnCallToolCompleted`.
 
 Caveats from `examples/unreal-sample/README.md`: `AdditionalPluginDirectories` is honored only in editor builds, so run the sample through `UnrealEditor.exe ... -game` rather than the standalone game binary; the headless smoke path is verified, while the interactive editor/Blueprint walkthrough was not exercised on the build machine.
 

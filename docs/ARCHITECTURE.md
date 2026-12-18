@@ -33,7 +33,7 @@ One conceptual architecture, three native implementations with explicit parity t
 |---|---|---|
 | **TypeScript reference SDK** | TypeScript on Node.js 24 | **Full scope — all six MVP criteria.** MCP transport (Streamable HTTP), OAuth discovery (protected-resource + authorization-server metadata), dynamic client registration where supported, pre-registered fallback, PKCE, token vault (encrypted, isolated), token refresh, tools list/call. |
 | **C# SDK** | C# / .NET (9/10) | **Core subset.** Connect to a server URL, OAuth 2.1 authorization code + PKCE with a pre-registered client, token storage and refresh, tools list/call, implemented natively in .NET. |
-| **C++ Unreal plugin** | C++ on Unreal Engine 5.7 | **Minimal credible subset.** Connect, OAuth PKCE with a pre-registered client, token storage and refresh, tools list/call, using Unreal's HTTP and JSON modules with a loopback callback. |
+| **C++ Unreal plugin** | C++ on Unreal Engine 5.9 | **Minimal credible subset.** Connect, OAuth PKCE with a pre-registered client, token storage and refresh, tools list/call, using Unreal's HTTP and JSON modules with a loopback callback. |
 
 Rules:
 

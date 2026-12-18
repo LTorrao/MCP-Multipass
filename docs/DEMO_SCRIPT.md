@@ -25,7 +25,7 @@ If you want a clean slate, click Disconnect on each connection in the page (or r
 | 5 | Click **GitHub**; consent page (already signed in) → approve; back on the page, connected; list tools (49); run `get_me`; result shows `LTorrao` | "GitHub uses a pre-registered OAuth App client from the environment file. Same flow: PKCE, loopback callback, encrypted token, tool list, tool call." |
 | 6 | Click **Local custom MCP server (http://127.0.0.1:8786/mcp)**; connected without auth; list tools (`echo`, `time`, `list_files`); run `echo` with `hello live demo`; result `hello live demo` | "The same client connects to a plain local MCP server with no OAuth at all. Three servers, three auth situations, one interface." |
 | 7 | Cut to terminal: `node tests/scripts/run-all.ts` scrolling, ends with 50 passing tests | "The whole thing is covered by the repository test suite: unit, integration, conformance, security and interop. Fifty tests pass locally." |
-| 8 | Optional terminal cut: `dotnet run --project packages/sdk-dotnet/tests/McpMultipass.Sdk.Tests/McpMultipass.Sdk.Tests.csproj` ends 8/8; then the Unreal smoke line `MCP SMOKE TEST PASS: 3 tools; echo -> hello from unreal` | "The same flow exists as a C# SDK core subset with 8 passing tests, and as an Unreal Engine plugin with a smoke test that lists three tools and echoes a message. README has every command." |
+| 8 | Optional terminal cut: `dotnet run --project packages/sdk-dotnet/tests/McpMultipass.Sdk.Tests/McpMultipass.Sdk.Tests.csproj` ends 8/8; then the Unreal smoke line `MCP SMOKE TEST PASS: 9 tools; echo -> hello from unreal` | "The same flow exists as a C# SDK core subset with 8 passing tests, and as an Unreal Engine plugin with a smoke test that lists nine tools and echoes a message. README has every command." |
 
 ## Terminal commands and expected output (for captions or cutaways)
 
@@ -48,7 +48,7 @@ Expected tail: `8 passed, 0 failed`.
 Unreal smoke test (see `examples/unreal-sample/README.md` for the full command):
 
 ```
-MCP SMOKE TEST PASS: 3 tools; echo -> hello from unreal
+MCP SMOKE TEST PASS: 9 tools; echo -> hello from unreal
 ```
 
 ## After recording

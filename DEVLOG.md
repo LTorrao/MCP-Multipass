@@ -71,3 +71,11 @@ Out of sprint scope: React/Vue/Angular components, hosted service registry, full
 - Web blog and WPF todo now auto-start the bundled local MCP server when the default `http://127.0.0.1:8786/mcp` is not answering; an already-running server is reused, non-default URLs never spawn.
 - Unreal release zip is standalone: `scripts/standalone-mcp-server` builds a self-contained `mcp-server.exe` (esbuild bundle + Node SEA) from the custom server; the game spawns it for the default local URL when nothing is listening, terminates it on exit, and falls back gracefully when missing. Reuse of a pre-started server verified. Zip rebuilt to 263 MB including `McpServer/mcp-server.exe`.
 - Game repos mode (`-mcpfeedmode=repos`) connects to the GitHub MCP profile with OAuth and lists repositories; live consent is a presenter-only step.
+
+### Service grid: Telegram and Stack Overflow home boxes
+
+- Home hero retitled to "Daily things over MCP" with an intro listing Hugging Face, GitHub, Telegram and Stack Overflow; the four service boxes render in a 2x2 grid, each tinted with its service colour (Hugging Face yellow, GitHub dark, Telegram blue, Stack Overflow orange).
+- New Telegram box: 10 most recent chats from the hosted Chatroost MCP server (`telegram-list-chats`), silent vault reconnect under stable connection id `telegram`, sign-in/sign-out from the page.
+- New Stack Overflow box: 10 most recently active posts from the official hosted server (`so_search`, schema-aware arguments), stable connection id `stackoverflow`, sign-in/sign-out from the page.
+- SDK: `Multipass.connect` in `packages/sdk-js` now synthesizes RFC 9728 protected-resource metadata and RFC 8414 authorization-server metadata from the resource URL origin when a server publishes no well-known metadata (the Stack Overflow pattern). Covered RED->GREEN by `packages/sdk-js/test/sdk-fallback.test.ts`; strict discovery primitives in `packages/discovery` are unchanged.
+- Verification: web suite 33/33 (service-grid tests 5/5), SDK suite 5/5 (incl. fallback), repo run-all suites (unit, integration, conformance, security, interop) all green, web smoke PASS.

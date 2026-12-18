@@ -51,7 +51,7 @@ Prebuilt Windows download (no Node.js needed): `MCP-Multipass-WebSample-Win64.zi
 
 In the browser: connect the local server by URL, use the GitHub/Notion presets, add any compatible MCP server by URL, list and call tools. For live GitHub authorization, create a GitHub OAuth App (callback `http://127.0.0.1:8765/callback`) and put `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` in `examples/web-sample/.env.local` (see `examples/web-sample/README.md`; the file is gitignored). Notion uses dynamic client registration — no credentials to configure.
 
-**Servers vs. the SDK:** MCP Multipass is the client half of MCP (discovery, OAuth, vault, tool calls). MCP is client–server, so tools always live on an MCP server — remote or local. The web sample starts **no local MCP servers by default**: the GitHub, Notion and Hugging Face presets are hosted remote MCP servers, the home page loads the top 10 Hugging Face papers over MCP, and nothing is spawned. Set `WEB_SAMPLE_START_LOCAL_SERVERS=1` to opt into the local example servers (offline blog feed, Gmail, Mastodon). See `examples/web-sample/README.md`.
+**Servers vs. the SDK:** MCP Multipass is the client half of MCP (discovery, OAuth, vault, tool calls). MCP is client–server, so tools always live on an MCP server — remote or local. The web sample starts **no local MCP servers by default**: the GitHub, Notion, Hugging Face, Telegram and Stack Overflow presets are hosted remote MCP servers, the home page loads the top 10 Hugging Face papers over MCP plus GitHub, Telegram and Stack Overflow sign-in boxes, and nothing is spawned. Set `WEB_SAMPLE_START_LOCAL_SERVERS=1` to opt into the local example servers (offline blog feed, Gmail, Mastodon). See `examples/web-sample/README.md`.
 
 ### C# sample (.NET native SDK)
 

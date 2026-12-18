@@ -1,0 +1,24 @@
+# Service grid: Telegram and Stack Overflow home boxes
+
+## Specs
+
+- S1: Home hero title becomes "Daily things over MCP" and the intro line becomes "This page is ordinary software loading live data over MCP from Hugging Face, GitHub, Telegram and Stack Overflow". User (verbatim): «change the title in the webpage from "Daily papers over MCP This page is ordinary software loading live data over MCP from the hosted Hugging Face MCP server."».
+- S2: Add a Telegram box showing the 10 most recent chats. User-supplied server: `https://mcp.mcp-telegram.com/mcp` (unofficial Chatroost hosted server; OAuth 2.0 with dynamic client registration and PKCE; read tool `telegram-list-chats`).
+- S3: Add a Stack Overflow box showing the 10 most recently commented posts. User-supplied server: `https://mcp.stackoverflow.com/` (official Stack Overflow MCP; OAuth authorization server at the origin root with DCR at `/register`; tools `so_search` and `get_content`). The server publishes no RFC 9728 well-known metadata; the SDK must fall back to synthesizing authorization-server endpoints from the resource URL origin.
+- S4: The four service boxes (Hugging Face papers, GitHub repositories, Telegram chats, Stack Overflow posts) are presented in a 2x2 grid, each box with its own background colour inspired by the service (Hugging Face yellow, GitHub dark, Telegram blue, Stack Overflow orange).
+- S5: Each new box follows the established home-box pattern: env-overridable MCP URL (`TELEGRAM_MCP_URL`, `STACKOVERFLOW_MCP_URL`), silent vault reconnect under a stable connection id, interactive sign-in button with graceful unconfigured/unavailable states.
+
+## Tasks
+
+- T1 (S1,S4): RED tests for hero title and 2x2 grid markup in home rendering. Route: inline. Commit: feat(web-sample).
+- T2 (S2): RED test + src/telegram.ts loader + render section + app wiring. Route: inline. Commit: feat(web-sample).
+- T3 (S3): RED test + src/stackoverflow.ts loader + render section + app wiring. Route: inline. Commit: feat(web-sample).
+- T4 (S3): SDK fallback for metadata-less authorization servers in packages/sdk-js + unit test. Route: inline. Commit: feat(sdk-js).
+- T5 (S4): CSS service grid with brand colours. Route: inline. Commit: feat(web-sample).
+- T6 (S1-S5): Docs, .env.example, smoke script updates; full web suite + run-all + smoke. Route: inline. Commit: docs/test.
+
+## Log
+
+- L1 (user, verbatim): «ok, but change the title in the webpage from "Daily papers over MCP This page is ordinary software loading live data over MCP from the hosted Hugging Face MCP server." to "Daily things over MCP This page is ordinary software loading live data over MCP from Hugging Face, GitHub, Telegram and Stack Overflow" and add a Telegram box (10 most recent chats) using https://github.com/mcp/mcp-telegram/mcp-telegram and a StackOverflow box (10 most recently commented posts) using https://github.com/mcp/com.stackoverflow.mcp/mcp, and present the 4 boxes in a 2x2 grid, each box with its own background colour inspired by the service it demonstrates.»
+- L2: Both user-supplied GitHub URLs return 404; live probing identified the real hosted endpoints (S2, S3 above).
+- L3: Implementation status: T1-T6 done. sdk-js fallback tested RED->GREEN (packages/sdk-js/test/sdk-fallback.test.ts) against a fake metadata-less OAuth server; web suite 33/33 after updating the /api/profiles expectations in huggingface.test.ts for the two new profiles; service-grid tests 5/5 (10-chat/10-post limits asserted, sign-in/sign-out states asserted).

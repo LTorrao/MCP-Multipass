@@ -238,6 +238,50 @@ private:
 						}
 					}
 
+					// Repository feed assertion: discover the listing tool via tools/list and parse
+					// its result with the same helpers the in-game repositories mode uses.
+					const FString RepoTool = AMcpNewsFeedActor::FindRepositoryTool(Tools);
+					if (RepoTool.IsEmpty())
+					{
+						UE_LOG(LogTemp, Display, TEXT("MCP NEWS FEED REPOS: skipped (server has no repository listing tool)"));
+					}
+					else
+					{
+						TSharedPtr<FJsonObject> RepoArguments = McpJson::MakeObject();
+						FMcpCallResult RepoResult;
+						FMcpError RepoError;
+						TArray<FMcpNewsPost> Repos;
+						if (!Multipass.CallTool(ConnectionId, RepoTool, RepoArguments, RepoResult, RepoError))
+						{
+							Failures.Add(FString::Printf(TEXT("%s failed: %s"), *RepoTool, *RepoError.ToString()));
+						}
+						else if (RepoResult.bIsError)
+						{
+							Failures.Add(FString::Printf(TEXT("%s reported an error"), *RepoTool));
+						}
+						else
+						{
+							TArray<FString> RepoParts;
+							for (const FMcpCallResult::FContentBlock& Block : RepoResult.Content)
+							{
+								RepoParts.Add(Block.Text);
+							}
+							const FString RepoText = FString::Join(RepoParts, TEXT("\n"));
+							if (!AMcpNewsFeedActor::ParseRepositorySummaries(RepoText, Repos))
+							{
+								Failures.Add(FString::Printf(TEXT("%s did not return a repository JSON array"), *RepoTool));
+							}
+							else if (Repos.Num() > 0)
+							{
+								UE_LOG(LogTemp, Display, TEXT("MCP NEWS FEED REPOS: %d repo(s) via %s; first: \"%s\" (%s)"), Repos.Num(), *RepoTool, *Repos[0].Title, *Repos[0].Date);
+							}
+							else
+							{
+								UE_LOG(LogTemp, Display, TEXT("MCP NEWS FEED REPOS: 0 repo(s) via %s"), *RepoTool);
+							}
+						}
+					}
+
 					// Authenticated flow: exercise refresh and encrypted vault reuse.
 					if (bAuthFlow && Failures.Num() == 0)
 					{

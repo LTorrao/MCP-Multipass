@@ -129,7 +129,8 @@ void AMcpNewsFeedHUD::DrawHUD()
 	float Y = 48.0f;
 	const float Width = FMath::Max(320.0f, Canvas->SizeX - 2.0f * X);
 
-	DrawText(TEXT("MCP NEWS FEED"), FLinearColor(1.0f, 0.85f, 0.3f), X, Y, nullptr, 1.5f);
+	const bool bRepositories = Feed && Feed->GetFeedMode() == EMcpFeedMode::Repositories;
+	DrawText(bRepositories ? TEXT("MCP NEWS FEED - REPOSITORIES") : TEXT("MCP NEWS FEED"), FLinearColor(1.0f, 0.85f, 0.3f), X, Y, nullptr, 1.5f);
 	Y += 34.0f;
 
 	if (!Feed)
@@ -148,15 +149,23 @@ void AMcpNewsFeedHUD::DrawHUD()
 		Y += 26.0f;
 		DrawText(Post.Date, FLinearColor(0.65f, 0.7f, 0.75f), X, Y, nullptr, 1.0f);
 		Y += 26.0f;
-		DrawWrappedText(Post.Body, FLinearColor::White, X, Y, Width, 1.0f);
+		const FString BodyText = Post.Body.IsEmpty() ? Post.Summary : Post.Body;
+		DrawWrappedText(BodyText, FLinearColor::White, X, Y, Width, 1.0f);
 		Y += 14.0f;
-		DrawText(TEXT("Enter / Backspace: back to the feed    R: refresh"), FLinearColor(0.6f, 0.65f, 0.7f), X, Y, nullptr, 1.0f);
+		DrawText(bRepositories ? TEXT("Enter / Backspace: back to repositories    R: refresh") : TEXT("Enter / Backspace: back to the feed    R: refresh"), FLinearColor(0.6f, 0.65f, 0.7f), X, Y, nullptr, 1.0f);
 		return;
 	}
 
 	if (Feed->GetPostCount() == 0)
 	{
-		DrawText(TEXT("No posts loaded yet. Start the sample MCP server (see README) and press R to refresh."), FLinearColor(0.8f, 0.85f, 0.9f), X, Y, nullptr, 1.0f);
+		if (bRepositories)
+		{
+			DrawText(TEXT("No repositories loaded yet. Set GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET (see README) and press R to refresh."), FLinearColor(0.8f, 0.85f, 0.9f), X, Y, nullptr, 1.0f);
+		}
+		else
+		{
+			DrawText(TEXT("No posts loaded yet. Start the sample MCP server (see README) and press R to refresh."), FLinearColor(0.8f, 0.85f, 0.9f), X, Y, nullptr, 1.0f);
+		}
 	}
 	else
 	{
@@ -174,5 +183,5 @@ void AMcpNewsFeedHUD::DrawHUD()
 	}
 
 	Y += 6.0f;
-	DrawText(TEXT("Up / Down: select    Enter: open post    R: refresh"), FLinearColor(0.6f, 0.65f, 0.7f), X, Y, nullptr, 1.0f);
+	DrawText(bRepositories ? TEXT("Up / Down: select    Enter: open repository    R: refresh") : TEXT("Up / Down: select    Enter: open post    R: refresh"), FLinearColor(0.6f, 0.65f, 0.7f), X, Y, nullptr, 1.0f);
 }

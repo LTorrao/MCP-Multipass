@@ -52,6 +52,119 @@ FString ReadStringField(const TSharedPtr<FJsonObject>& Object, const TCHAR* Fiel
 	return Value;
 }
 
+const TArray<TSharedPtr<FJsonValue>>* FindArrayField(const TSharedPtr<FJsonObject>& Object, const TCHAR* Field)
+{
+	if (!Object.IsValid())
+	{
+		return nullptr;
+	}
+	const TArray<TSharedPtr<FJsonValue>>* Array = nullptr;
+	if (Object->TryGetArrayField(Field, Array) && Array != nullptr)
+	{
+		return Array;
+	}
+	return nullptr;
+}
+
+const TArray<TSharedPtr<FJsonValue>>* ExtractItemArray(const TSharedPtr<FJsonValue>& Root)
+{
+	if (!Root.IsValid())
+	{
+		return nullptr;
+	}
+	if (Root->Type == EJson::Array)
+	{
+		return &Root->AsArray();
+	}
+	if (Root->Type != EJson::Object)
+	{
+		return nullptr;
+	}
+
+	static const TCHAR* WrapperFields[] = { TEXT("repositories"), TEXT("repos"), TEXT("items"), TEXT("results"), TEXT("result"), TEXT("data") };
+	const TSharedPtr<FJsonObject> Object = Root->AsObject();
+	for (const TCHAR* Field : WrapperFields)
+	{
+		if (const TArray<TSharedPtr<FJsonValue>>* Array = FindArrayField(Object, Field))
+		{
+			return Array;
+		}
+	}
+	if (Object.IsValid() && Object->HasTypedField<EJson::Object>(TEXT("data")))
+	{
+		const TSharedPtr<FJsonObject> DataObject = Object->GetObjectField(TEXT("data"));
+		for (const TCHAR* Field : WrapperFields)
+		{
+			if (const TArray<TSharedPtr<FJsonValue>>* Array = FindArrayField(DataObject, Field))
+			{
+				return Array;
+			}
+		}
+	}
+	return nullptr;
+}
+
+bool LoadPostsFeed(const TSharedPtr<FMcpMultipass>& MultipassPtr, const FString& ConnectionId, TArray<FMcpNewsPost>& OutPosts, FString& OutMessage)
+{
+	TSharedPtr<FJsonObject> Arguments = McpJson::MakeObject();
+	FMcpCallResult Result;
+	FMcpError Error;
+	if (!MultipassPtr->CallTool(ConnectionId, TEXT("posts_list"), Arguments, Result, Error))
+	{
+		OutMessage = Error.ToString();
+		return false;
+	}
+	if (Result.bIsError)
+	{
+		OutMessage = FString::Printf(TEXT("Tool reported an error: %s"), *JoinResultText(Result));
+		return false;
+	}
+	if (!AMcpNewsFeedActor::ParsePostSummaries(JoinResultText(Result), OutPosts))
+	{
+		OutMessage = TEXT("posts_list did not return a JSON array");
+		return false;
+	}
+	OutMessage = FString::Printf(TEXT("%d post(s) loaded"), OutPosts.Num());
+	return true;
+}
+
+bool LoadRepositoriesFeed(const TSharedPtr<FMcpMultipass>& MultipassPtr, const FString& ConnectionId, TArray<FMcpNewsPost>& OutRepos, FString& OutMessage)
+{
+	TArray<FMcpTool> Tools;
+	FMcpError Error;
+	if (!MultipassPtr->ListTools(ConnectionId, Tools, Error))
+	{
+		OutMessage = FString::Printf(TEXT("tools/list failed: %s"), *Error.ToString());
+		return false;
+	}
+	const FString ToolName = AMcpNewsFeedActor::FindRepositoryTool(Tools);
+	if (ToolName.IsEmpty())
+	{
+		OutMessage = TEXT("No repository listing tool found (looked for list_repositories, list_repos, repos_list, list_user_repositories)");
+		return false;
+	}
+
+	TSharedPtr<FJsonObject> Arguments = McpJson::MakeObject();
+	FMcpCallResult Result;
+	if (!MultipassPtr->CallTool(ConnectionId, ToolName, Arguments, Result, Error))
+	{
+		OutMessage = Error.ToString();
+		return false;
+	}
+	if (Result.bIsError)
+	{
+		OutMessage = FString::Printf(TEXT("Tool reported an error: %s"), *JoinResultText(Result));
+		return false;
+	}
+	if (!AMcpNewsFeedActor::ParseRepositorySummaries(JoinResultText(Result), OutRepos))
+	{
+		OutMessage = FString::Printf(TEXT("%s did not return a repository JSON array"), *ToolName);
+		return false;
+	}
+	OutMessage = FString::Printf(TEXT("%d repo(s) loaded via %s"), OutRepos.Num(), *ToolName);
+	return true;
+}
+
 } // namespace
 
 AMcpNewsFeedActor::AMcpNewsFeedActor()
@@ -64,10 +177,28 @@ void AMcpNewsFeedActor::BeginPlay()
 {
 	Super::BeginPlay();
 
+	FString CommandLineMode;
+	if (FParse::Value(FCommandLine::Get(), TEXT("mcpfeedmode="), CommandLineMode) && !CommandLineMode.IsEmpty())
+	{
+		if (CommandLineMode.Equals(TEXT("repos"), ESearchCase::IgnoreCase) || CommandLineMode.Equals(TEXT("repositories"), ESearchCase::IgnoreCase))
+		{
+			FeedMode = EMcpFeedMode::Repositories;
+		}
+		else if (CommandLineMode.Equals(TEXT("posts"), ESearchCase::IgnoreCase))
+		{
+			FeedMode = EMcpFeedMode::Posts;
+		}
+		else
+		{
+			UE_LOG(LogTemp, Warning, TEXT("MCP News Feed: unknown -mcpfeedmode=%s (expected posts or repos); keeping %s"), *CommandLineMode, FeedMode == EMcpFeedMode::Repositories ? TEXT("repos") : TEXT("posts"));
+		}
+	}
+
 	FString CommandLineUrl;
 	if (FParse::Value(FCommandLine::Get(), TEXT("mcpnewsurl="), CommandLineUrl) && !CommandLineUrl.IsEmpty())
 	{
 		NewsUrl = CommandLineUrl;
+		CommandLineNewsUrl = CommandLineUrl;
 	}
 
 	// The headless smoke test runs its own connections; avoid duplicate work and log noise.
@@ -108,13 +239,31 @@ TSharedPtr<FMcpMultipass> AMcpNewsFeedActor::GetOrCreateMultipass()
 	return Multipass;
 }
 
+FString AMcpNewsFeedActor::EffectiveTarget() const
+{
+	if (!CommandLineNewsUrl.IsEmpty())
+	{
+		return CommandLineNewsUrl;
+	}
+	if (FeedMode == EMcpFeedMode::Repositories)
+	{
+		// Default to the GitHub profile unless NewsUrl was explicitly changed from the local default.
+		if (NewsUrl != TEXT("http://127.0.0.1:8786/mcp"))
+		{
+			return NewsUrl;
+		}
+		return TEXT("github");
+	}
+	return NewsUrl;
+}
+
 FString AMcpNewsFeedActor::EffectiveConnectionId() const
 {
 	if (!ConnectionId.IsEmpty())
 	{
 		return ConnectionId;
 	}
-	return NewsUrl;
+	return EffectiveTarget();
 }
 
 bool AMcpNewsFeedActor::TryBeginOperation(FString& OutError)
@@ -178,6 +327,65 @@ bool AMcpNewsFeedActor::ParsePost(const FString& JsonText, FMcpNewsPost& OutPost
 	return !OutPost.Id.IsEmpty();
 }
 
+bool AMcpNewsFeedActor::ParseRepositorySummaries(const FString& JsonText, TArray<FMcpNewsPost>& OutRepos)
+{
+	OutRepos.Reset();
+	TSharedPtr<FJsonValue> Root;
+	if (!ParseJsonValue(JsonText, Root))
+	{
+		return false;
+	}
+	const TArray<TSharedPtr<FJsonValue>>* Items = ExtractItemArray(Root);
+	if (Items == nullptr)
+	{
+		return false;
+	}
+	for (const TSharedPtr<FJsonValue>& Item : *Items)
+	{
+		if (!Item.IsValid() || Item->Type != EJson::Object)
+		{
+			continue;
+		}
+		const TSharedPtr<FJsonObject> Object = Item->AsObject();
+		const FString Name = ReadStringField(Object, TEXT("name"));
+		const FString FullName = ReadStringField(Object, TEXT("full_name"));
+		const FString Title = !Name.IsEmpty() ? Name : FullName;
+		if (Title.IsEmpty())
+		{
+			continue;
+		}
+
+		FMcpNewsPost Repo;
+		Repo.Title = Title;
+		Repo.Id = !FullName.IsEmpty() ? FullName : Title;
+		Repo.Summary = ReadStringField(Object, TEXT("description"));
+		Repo.Body = Repo.Summary;
+		Repo.Date = ReadStringField(Object, TEXT("updated_at"));
+		if (Repo.Date.IsEmpty())
+		{
+			Repo.Date = ReadStringField(Object, TEXT("pushed_at"));
+		}
+		OutRepos.Add(MoveTemp(Repo));
+	}
+	return true;
+}
+
+FString AMcpNewsFeedActor::FindRepositoryTool(const TArray<FMcpTool>& Tools)
+{
+	static const TCHAR* Candidates[] = { TEXT("list_repositories"), TEXT("list_repos"), TEXT("repos_list"), TEXT("list_user_repositories") };
+	for (const TCHAR* Candidate : Candidates)
+	{
+		for (const FMcpTool& Tool : Tools)
+		{
+			if (Tool.Name == Candidate)
+			{
+				return Tool.Name;
+			}
+		}
+	}
+	return FString();
+}
+
 void AMcpNewsFeedActor::Connect()
 {
 	FString BusyError;
@@ -187,14 +395,16 @@ void AMcpNewsFeedActor::Connect()
 		return;
 	}
 
-	StatusText = FString::Printf(TEXT("Connecting to %s..."), *NewsUrl);
+	const FString Target = EffectiveTarget();
+	StatusText = FString::Printf(TEXT("Connecting to %s..."), *Target);
 	TSharedPtr<FMcpMultipass> MultipassPtr = GetOrCreateMultipass();
-	const FString InUrl = NewsUrl;
+	const FString InUrl = Target;
 	const FString InConnectionId = EffectiveConnectionId();
 	const bool bFetchFeed = bAutoFetchFeedOnConnect;
+	const EMcpFeedMode InMode = FeedMode;
 	TWeakObjectPtr<AMcpNewsFeedActor> WeakThis(this);
 
-	Async(EAsyncExecution::Thread, [WeakThis, MultipassPtr, InUrl, InConnectionId, bFetchFeed]()
+	Async(EAsyncExecution::Thread, [WeakThis, MultipassPtr, InUrl, InConnectionId, bFetchFeed, InMode]()
 	{
 		bool bSuccess = false;
 		FString Message;
@@ -224,29 +434,17 @@ void AMcpNewsFeedActor::Connect()
 		TArray<FMcpNewsPost> FetchedPosts;
 		if (bSuccess && bFetchFeed)
 		{
-			TSharedPtr<FJsonObject> Arguments = McpJson::MakeObject();
-			FMcpCallResult Result;
-			FMcpError FeedError;
-			if (!MultipassPtr->CallTool(InConnectionId, TEXT("posts_list"), Arguments, Result, FeedError))
+			if (InMode == EMcpFeedMode::Repositories)
 			{
-				FeedMessage = FeedError.ToString();
-			}
-			else if (Result.bIsError)
-			{
-				FeedMessage = FString::Printf(TEXT("Tool reported an error: %s"), *JoinResultText(Result));
-			}
-			else if (!ParsePostSummaries(JoinResultText(Result), FetchedPosts))
-			{
-				FeedMessage = TEXT("posts_list did not return a JSON array");
+				bFeedOk = LoadRepositoriesFeed(MultipassPtr, InConnectionId, FetchedPosts, FeedMessage);
 			}
 			else
 			{
-				bFeedOk = true;
-				FeedMessage = FString::Printf(TEXT("%d post(s) loaded"), FetchedPosts.Num());
+				bFeedOk = LoadPostsFeed(MultipassPtr, InConnectionId, FetchedPosts, FeedMessage);
 			}
 		}
 
-		AsyncTask(ENamedThreads::GameThread, [WeakThis, bSuccess, Message, bFetchFeed, bFeedOk, FeedMessage, FetchedPosts]()
+		AsyncTask(ENamedThreads::GameThread, [WeakThis, bSuccess, Message, bFetchFeed, bFeedOk, FeedMessage, FetchedPosts, InMode]()
 		{
 			AMcpNewsFeedActor* Actor = WeakThis.Get();
 			if (!Actor)
@@ -256,7 +454,7 @@ void AMcpNewsFeedActor::Connect()
 			Actor->EndOperation();
 			Actor->bConnected = bSuccess;
 			Actor->StatusText = bSuccess
-				? FString::Printf(TEXT("Connected: %s"), *Actor->NewsUrl)
+				? FString::Printf(TEXT("Connected: %s"), *Actor->EffectiveTarget())
 				: FString::Printf(TEXT("Connection failed: %s"), *Message);
 			UE_LOG(LogTemp, Display, TEXT("MCP News Feed: %s"), *Message);
 			Actor->OnConnectCompleted.Broadcast(bSuccess, Message);
@@ -268,7 +466,9 @@ void AMcpNewsFeedActor::Connect()
 					Actor->Posts = FetchedPosts;
 					Actor->SelectedIndex = 0;
 					Actor->bHasOpenedPost = false;
-					Actor->StatusText = FString::Printf(TEXT("Connected: %s - %d post(s)"), *Actor->NewsUrl, Actor->Posts.Num());
+					Actor->StatusText = InMode == EMcpFeedMode::Repositories
+						? FString::Printf(TEXT("Connected: %s - %d repo(s)"), *Actor->EffectiveTarget(), Actor->Posts.Num())
+						: FString::Printf(TEXT("Connected: %s - %d post(s)"), *Actor->EffectiveTarget(), Actor->Posts.Num());
 				}
 				else
 				{
@@ -300,36 +500,25 @@ void AMcpNewsFeedActor::RefreshFeed()
 
 	TSharedPtr<FMcpMultipass> MultipassPtr = Multipass;
 	const FString InConnectionId = EffectiveConnectionId();
+	const EMcpFeedMode InMode = FeedMode;
 	TWeakObjectPtr<AMcpNewsFeedActor> WeakThis(this);
 
-	Async(EAsyncExecution::Thread, [WeakThis, MultipassPtr, InConnectionId]()
+	Async(EAsyncExecution::Thread, [WeakThis, MultipassPtr, InConnectionId, InMode]()
 	{
 		bool bOk = false;
 		FString Message;
 		TArray<FMcpNewsPost> FetchedPosts;
 
-		TSharedPtr<FJsonObject> Arguments = McpJson::MakeObject();
-		FMcpCallResult Result;
-		FMcpError Error;
-		if (!MultipassPtr->CallTool(InConnectionId, TEXT("posts_list"), Arguments, Result, Error))
+		if (InMode == EMcpFeedMode::Repositories)
 		{
-			Message = Error.ToString();
-		}
-		else if (Result.bIsError)
-		{
-			Message = FString::Printf(TEXT("Tool reported an error: %s"), *JoinResultText(Result));
-		}
-		else if (!ParsePostSummaries(JoinResultText(Result), FetchedPosts))
-		{
-			Message = TEXT("posts_list did not return a JSON array");
+			bOk = LoadRepositoriesFeed(MultipassPtr, InConnectionId, FetchedPosts, Message);
 		}
 		else
 		{
-			bOk = true;
-			Message = FString::Printf(TEXT("%d post(s) loaded"), FetchedPosts.Num());
+			bOk = LoadPostsFeed(MultipassPtr, InConnectionId, FetchedPosts, Message);
 		}
 
-		AsyncTask(ENamedThreads::GameThread, [WeakThis, bOk, Message, FetchedPosts]()
+		AsyncTask(ENamedThreads::GameThread, [WeakThis, bOk, Message, FetchedPosts, InMode]()
 		{
 			AMcpNewsFeedActor* Actor = WeakThis.Get();
 			if (!Actor)
@@ -342,7 +531,9 @@ void AMcpNewsFeedActor::RefreshFeed()
 				Actor->Posts = FetchedPosts;
 				Actor->SelectedIndex = 0;
 				Actor->bHasOpenedPost = false;
-				Actor->StatusText = FString::Printf(TEXT("Connected: %s - %d post(s)"), *Actor->NewsUrl, Actor->Posts.Num());
+				Actor->StatusText = InMode == EMcpFeedMode::Repositories
+					? FString::Printf(TEXT("Connected: %s - %d repo(s)"), *Actor->EffectiveTarget(), Actor->Posts.Num())
+					: FString::Printf(TEXT("Connected: %s - %d post(s)"), *Actor->EffectiveTarget(), Actor->Posts.Num());
 			}
 			else
 			{
@@ -360,6 +551,22 @@ void AMcpNewsFeedActor::OpenPost(int32 Index)
 	{
 		const FString Message = FString::Printf(TEXT("No post at index %d"), Index);
 		OnPostOpened.Broadcast(false, Message);
+		return;
+	}
+
+	if (FeedMode == EMcpFeedMode::Repositories)
+	{
+		// Repository entries already carry their description; open locally without another tool call.
+		SelectedIndex = Index;
+		OpenedPost = Posts[Index];
+		if (OpenedPost.Body.IsEmpty())
+		{
+			OpenedPost.Body = OpenedPost.Summary;
+		}
+		bHasOpenedPost = true;
+		const FString Message = FString::Printf(TEXT("Opened '%s'"), *OpenedPost.Title);
+		UE_LOG(LogTemp, Display, TEXT("MCP News Feed: %s"), *Message);
+		OnPostOpened.Broadcast(true, Message);
 		return;
 	}
 
@@ -491,6 +698,11 @@ bool AMcpNewsFeedActor::HasOpenedPost() const
 FMcpNewsPost AMcpNewsFeedActor::GetOpenedPost() const
 {
 	return OpenedPost;
+}
+
+EMcpFeedMode AMcpNewsFeedActor::GetFeedMode() const
+{
+	return FeedMode;
 }
 
 FString AMcpNewsFeedActor::GetStatusText() const

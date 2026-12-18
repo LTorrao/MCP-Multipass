@@ -7,11 +7,11 @@
 #include "McpNewsFeedHUD.generated.h"
 
 /**
- * Minimal canvas HUD for the in-game MCP news feed:
- *   Up / Down   - select a post in the feed
- *   Enter       - open the selected post (posts_get) or go back
+ * Minimal canvas HUD for the in-game MCP feed (posts or repositories):
+ *   Up / Down   - select an entry in the feed
+ *   Enter       - open the selected post (posts_get) / repository description, or go back
  *   Backspace   - go back to the feed list
- *   R           - refresh the feed (posts_list)
+ *   R           - refresh the feed (posts_list or the repository listing tool)
  * Key state is polled from the owning player controller so the HUD works without input assets.
  */
 UCLASS()

@@ -67,30 +67,64 @@ Results are broadcast on the game thread (`OnConnectCompleted`, `OnListToolsComp
 
 ## In-game news feed (MCP-backed)
 
-The sample's headline feature: the game shows a **news feed** whose entries come from an MCP server. The default game mode spawns `AMcpNewsFeedActor`, which on begin play connects to an MCP server URL, calls `posts_list`, and lists the returned posts (title, date, summary) on the HUD. Selecting a post calls `posts_get` and shows its body. This is "adding a service to a game via MCP Multipass": no provider-specific code, just discover -> authorize -> call tools.
+The sample's headline feature: the game shows a **news feed** whose entries come from an MCP server. The default game mode spawns `AMcpNewsFeedActor`, which on begin play connects to an MCP target and loads a feed. Two modes are supported:
 
-- Default server URL: `http://127.0.0.1:8786/mcp` (the local custom MCP server; see below). Override it at launch with `-mcpnewsurl=<url>`, e.g.:
+| Mode | Default target | Feed tool(s) | HUD entries |
+| --- | --- | --- | --- |
+| `Posts` (default) | `http://127.0.0.1:8786/mcp` (local custom server) | `posts_list`, `posts_get` | Posts (title, date, summary); Enter opens the body via `posts_get` |
+| `Repositories` | `github` profile -> `https://api.githubcopilot.com/mcp/` | first available of `list_repositories`, `list_repos`, `repos_list`, `list_user_repositories` discovered via `tools/list` | Repositories (name, description, update time); Enter opens the description locally |
+
+This is "adding a service to a game via MCP Multipass": no provider-specific code, just discover -> authorize -> call tools.
+
+- Select the mode with the Blueprint-editable `FeedMode` property or the launch argument `-mcpfeedmode=posts|repos` (`repositories` is also accepted). Default is `posts`.
+- Override the target endpoint/profile with `-mcpnewsurl=<target>`, e.g.:
 
   ```bat
   UnrealSample.exe -mcpnewsurl=http://127.0.0.1:8791/mcp
+  UnrealSample.exe -mcpfeedmode=repos
+  UnrealSample.exe -mcpfeedmode=repos -mcpnewsurl=http://127.0.0.1:8791/mcp
   ```
 
-- If the server requires OAuth (e.g. Notion), the authorization URL is logged and, by default, opened in the system browser; tokens are stored in the encrypted vault and reused on the next launch.
+- In `Repositories` mode the actor uses the plugin's `github` profile by default (`https://api.githubcopilot.com/mcp/`, OAuth 2.1 + PKCE with the pre-registered client from `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`). `-mcpnewsurl=` still overrides the endpoint; setting the actor's `NewsUrl` property to a non-default value also overrides it.
+- Repository tool discovery is dynamic: after `tools/list`, the actor picks the first present candidate and never assumes a specific tool exists. If none is available, the status line reports `Feed failed: No repository listing tool found (looked for ...)`.
+- Repository field mapping is flexible: the result may be a JSON array or an object wrapping one (`repositories`, `repos`, `items`, `results`, `result`, `data`); the title comes from `name` or `full_name`, the description from `description` (shown as both summary and reading view), and the date from `updated_at` or `pushed_at` when present.
+- If the server requires OAuth (GitHub, Notion, etc.), the authorization URL is logged and, by default, opened in the system browser; tokens are stored in the encrypted vault and reused on the next launch.
+
+### Live GitHub repositories
+
+1. Register/use a GitHub OAuth App whose callback allows the loopback redirect; set its credentials in the environment of the machine running the game (never commit them, never ship them inside the package):
+
+   ```bat
+   set GITHUB_CLIENT_ID=...
+   set GITHUB_CLIENT_SECRET=...
+   ```
+
+2. Launch the game (editor, `-game`, or packaged exe) in repositories mode:
+
+   ```bat
+   UnrealSample.exe -mcpfeedmode=repos
+   ```
+
+3. The first launch logs and opens the GitHub authorization URL. Consent happens in the browser (human-in-the-loop); the loopback callback completes the PKCE exchange, tokens are stored in the encrypted vault, and the feed lists the user's repositories. Later launches reuse the vault tokens.
+
+For the packaged build, those environment variables must be set on the machine before launching `UnrealSample.exe` (or via Windows environment variables / a launcher script kept outside the package). Do not bake credentials into the packaged files or repository.
 
 ### Playing it
 
-1. Start the MCP server (local custom server shown; any server exposing `posts_list`/`posts_get` works):
+1. Posts mode: start the MCP server (local custom server shown; any server exposing `posts_list`/`posts_get` works):
 
    ```bash
    PORT=8786 node examples/custom-mcp-server/src/server.ts
    ```
 
-2. Run the game (PIE in the editor, `UnrealSample.exe -game`, or the packaged build). The HUD shows `MCP NEWS FEED`, the connection status, and the post list.
-3. Keys:
-   - `Up` / `Down` - select a post
-   - `Enter` - open the selected post (loads its body via `posts_get`) or go back
+   Repositories mode: set `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` (see above) and launch with `-mcpfeedmode=repos`; no local server is needed unless you override `-mcpnewsurl=`.
+
+2. Run the game (PIE in the editor, `UnrealSample.exe -game`, or the packaged build). The HUD shows `MCP NEWS FEED` (or `MCP NEWS FEED - REPOSITORIES`), the connection status, and the feed list.
+3. Keys (both modes):
+   - `Up` / `Down` - select an entry
+   - `Enter` - posts: open the selected post (loads its body via `posts_get`) or go back; repositories: open the selected repository's description locally or go back
    - `Backspace` - go back to the feed list
-   - `R` - refresh the feed (`posts_list`)
+   - `R` - refresh the feed (`posts_list` or the discovered repository listing tool)
 
 The HUD polls key state from the player controller, so it needs no input assets or UMG widgets (UMG via C++ was judged disproportionate for a demo feed).
 
@@ -98,12 +132,12 @@ The HUD polls key state from the player controller, so it needs no input assets 
 
 | Function | Effect |
 | --- | --- |
-| `Connect` | Resolve the URL, reuse vault tokens or run OAuth 2.1 + PKCE, connect; on success loads the feed |
-| `RefreshFeed` | Call `posts_list` and replace the entries |
-| `OpenPost(Index)` / `OpenSelectedPost` | Call `posts_get` for one entry and expose its body |
+| `Connect` | Resolve the target/profile, reuse vault tokens or run OAuth 2.1 + PKCE, connect; on success loads the feed for the current `FeedMode` |
+| `RefreshFeed` | Posts: call `posts_list`; Repositories: discover the listing tool via `tools/list` and call it; replace the entries |
+| `OpenPost(Index)` / `OpenSelectedPost` | Posts: call `posts_get` and expose the body; Repositories: open the entry's description locally |
 | `Disconnect` | End the MCP session |
 
-Delegates: `OnConnectCompleted`, `OnFeedUpdated`, `OnPostOpened` (all `bSuccess` + message). Read accessors: `GetPost`, `GetPostCount`, `GetSelectedIndex`, `GetOpenedPost`, `GetStatusText`. Set `NewsUrl`, `ConnectionId`, `bAutoConnectOnBeginPlay`, `bAutoFetchFeedOnConnect`, `bOpenBrowserOnAuthorize` as properties. Auto-connect is skipped when `-mcpsmoketest=` is present so the smoke test drives its own connections.
+Delegates: `OnConnectCompleted`, `OnFeedUpdated`, `OnPostOpened` (all `bSuccess` + message). Read accessors: `GetPost`, `GetPostCount`, `GetSelectedIndex`, `GetOpenedPost`, `GetStatusText`, `GetFeedMode`. Set `FeedMode` (`Posts` default, or `Repositories`), `NewsUrl`, `ConnectionId`, `bAutoConnectOnBeginPlay`, `bAutoFetchFeedOnConnect`, `bOpenBrowserOnAuthorize` as properties. Auto-connect is skipped when `-mcpsmoketest=` is present so the smoke test drives its own connections.
 
 ## Headless smoke test
 
@@ -126,6 +160,8 @@ MCP SMOKE TEST PASS: 9 tools; echo -> hello from unreal
 
 The smoke test checks that `echo` is listed and returns the message; the tool count in the log reflects the connected server's toolset. It also asserts the news-feed path: when the server exposes `posts_list`, it fetches the feed and one post's body, parses them with the same `AMcpNewsFeedActor::ParsePostSummaries` / `ParsePost` helpers the in-game HUD uses, and logs the `MCP NEWS FEED` lines above (servers without `posts_list` log `MCP NEWS FEED: skipped`). Feed failures fail the smoke run.
 
+The smoke test also covers the repositories path offline: it runs `AMcpNewsFeedActor::FindRepositoryTool` over the `tools/list` result and, when a candidate exists, calls it and parses the result with `AMcpNewsFeedActor::ParseRepositorySummaries`, logging `MCP NEWS FEED REPOS: <n> repo(s) via <tool>; first: ...` (servers without a candidate log `MCP NEWS FEED REPOS: skipped`). The GitHub live flow itself is not part of the smoke test; it requires browser consent.
+
 Full OAuth flow with pre-registered client (local OAuth fixture on 8892 plus an auth-gated MCP server started from `examples/web-sample/scripts/fixtures.ts`'s `startAuthGatedMcpServer`):
 
 ```bash
@@ -138,7 +174,11 @@ PORT=8892 node tests/fixtures/oauth-test-server/src/server.ts
 
 ## Packaging notes (T5)
 
-The plugin is now under `Plugins/MCPMultipass` and will be included in packaged builds. The in-game news feed (game mode + HUD + feed actor) ships with the game: the packaged exe shows the feed on the default map and honors `-mcpnewsurl=<url>`. Still needed before packaging:
+The plugin is now under `Plugins/MCPMultipass` and will be included in packaged builds. The in-game news feed (game mode + HUD + feed actor) ships with the game: the packaged exe shows the feed on the default map and honors `-mcpnewsurl=<url>` and `-mcpfeedmode=posts|repos`.
+
+- Repositories mode in the packaged build uses the GitHub profile (`https://api.githubcopilot.com/mcp/`) with OAuth 2.1 + PKCE. The machine running the packaged exe must have `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` set in its environment before launch; never embed, commit, or ship those values in the package. Tokens are stored in the per-user encrypted vault (`~/.mcp-multipass/vault.json`), not in the package.
+
+Still needed before packaging:
 
 - Add a project-owned map under `Content/Maps/` (for example `Main.umap`) and point `GameDefaultMap` / `EditorStartupMap` in `Config/DefaultEngine.ini` at it. The current config points at `/Engine/Maps/Templates/Template_Default`, which is an engine template and not a game map (the feed works there too, but a project map makes the packaged game self-contained).
 - Consider adding the feed URL to a settings UI or config file if judges should point the packaged build at a non-default server without command-line arguments.
@@ -151,4 +191,4 @@ The plugin is now under `Plugins/MCPMultipass` and will be included in packaged 
 
 - Tokens are stored per connection id in the encrypted vault (`~/.mcp-multipass/vault.json`; key from `MCP_MULTIPASS_VAULT_KEY` or `~/.mcp-multipass/vault.key`).
 - No secrets are stored in this repository.
-- Verified on UE 5.9.0-preview-1: both targets build and link cleanly (including the news feed actor, HUD, and game mode); the headless `-game` smoke test passes against the local custom MCP server (9 tools, `echo -> hello from unreal`, plus the `MCP NEWS FEED` posts/post assertions). Not re-verified on UE 5.9: the interactive editor/Blueprints flow, the rendered HUD with keyboard selection (Up/Down/Enter/Backspace/R) in a real GPU session, live GitHub/Notion OAuth consent, and the local OAuth fixture flow.
+- Verified on UE 5.9.0-preview-1: both targets build and link cleanly (including the news feed actor, HUD, and game mode); the headless `-game` smoke test passes against the local custom MCP server (9 tools, `echo -> hello from unreal`, plus the `MCP NEWS FEED` posts/post assertions); the repository discovery/mapping path passes against a stand-in MCP server exposing `list_repositories`; and the local OAuth fixture flow passes (OAuth 2.1 + PKCE via loopback, refresh, and vault reuse) against the auth-gated MCP server. Not re-verified on UE 5.9: the interactive editor/Blueprints flow, the rendered HUD with keyboard selection (Up/Down/Enter/Backspace/R) in a real GPU session, and live GitHub/Notion OAuth consent.

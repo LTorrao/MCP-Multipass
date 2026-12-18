@@ -175,7 +175,7 @@ test("GET /health lists the Mastodon tools", async () => {
       assert.equal(response.status, 200);
       const body = (await response.json()) as any;
       assert.equal(body.status, "ok");
-      assert.deepEqual(body.tools, ["mastodon_list_posts", "mastodon_get_post"]);
+      assert.deepEqual(body.tools, ["mastodon_list_posts", "mastodon_get_post", "mastodon_trending_tags"]);
     },
   );
 });
@@ -268,7 +268,7 @@ test("initialize, notifications/initialized and tools/list follow MCP convention
       assert.equal(listResponse.status, 200);
       const listBody = (await listResponse.json()) as any;
       const names = listBody.result.tools.map((tool: any) => tool.name);
-      assert.deepEqual(names, ["mastodon_list_posts", "mastodon_get_post"]);
+      assert.deepEqual(names, ["mastodon_list_posts", "mastodon_get_post", "mastodon_trending_tags"]);
     },
   );
 });
@@ -425,6 +425,72 @@ test("a Mastodon 401 during a tool call yields MCP HTTP 401 with resource_metada
         response.headers.get("www-authenticate"),
         `Bearer resource_metadata="${baseUrl}/.well-known/oauth-protected-resource/mcp"`,
       );
+    },
+  );
+});
+
+test("mastodon_trending_tags maps tag entities with latest-day usage, clamps limit and falls back to /api/v1/trends on 404", async () => {
+  const trendsUrls: string[] = [];
+  await withServer(
+    (url) => {
+      if (url === `${INSTANCE}/api/v1/accounts/verify_credentials`) {
+        return jsonResponse({ id: "acct-1", acct: "alice", display_name: "Alice" });
+      }
+      if (url.startsWith(`${INSTANCE}/api/v1/trends/tags?`)) {
+        trendsUrls.push(url);
+        if (trendsUrls.length > 2) {
+          return jsonResponse([], 404);
+        }
+        return jsonResponse([
+          {
+            name: "introductions",
+            url: "https://mastodon.test/tags/introductions",
+            history: [
+              { day: "1735603200", uses: "10", accounts: "3" },
+              { day: "1735689600", uses: "42", accounts: "7" },
+            ],
+          },
+          { name: "mastodon", url: "https://mastodon.test/tags/mastodon", history: [] },
+        ]);
+      }
+      if (url.startsWith(`${INSTANCE}/api/v1/trends?`)) {
+        trendsUrls.push(url);
+        return jsonResponse([
+          { name: "legacy", url: "https://mastodon.test/tags/legacy", history: [{ day: "1735689600", uses: "5", accounts: "2" }] },
+        ]);
+      }
+      return jsonResponse({ error: "unexpected url" }, 404);
+    },
+    async ({ baseUrl, calls }) => {
+      const body = await callTool(baseUrl, "mastodon_trending_tags", {});
+      assert.equal(body.error, undefined);
+      const parsed = JSON.parse(body.result.content[0].text);
+      assert.equal(parsed.length, 2);
+      // uses/accounts come from the history entry with the greatest day timestamp.
+      assert.deepEqual(parsed[0], {
+        name: "introductions",
+        url: "https://mastodon.test/tags/introductions",
+        uses: 42,
+        accounts: 7,
+      });
+      assert.deepEqual(parsed[1], { name: "mastodon", url: "https://mastodon.test/tags/mastodon", uses: 0, accounts: 0 });
+
+      await callTool(baseUrl, "mastodon_trending_tags", { limit: 999 });
+      await callTool(baseUrl, "mastodon_trending_tags", { limit: 0 });
+      assert.deepEqual(trendsUrls, [
+        `${INSTANCE}/api/v1/trends/tags?limit=20`,
+        `${INSTANCE}/api/v1/trends/tags?limit=40`,
+        `${INSTANCE}/api/v1/trends/tags?limit=1`,
+        `${INSTANCE}/api/v1/trends?limit=1`,
+      ]);
+      const legacyBody = await callTool(baseUrl, "mastodon_trending_tags", {});
+      const legacy = JSON.parse(legacyBody.result.content[0].text);
+      assert.equal(legacy.length, 1);
+      assert.deepEqual(legacy[0], { name: "legacy", url: "https://mastodon.test/tags/legacy", uses: 5, accounts: 2 });
+      // Every Mastodon call used the request's bearer token.
+      for (const call of calls) {
+        assert.equal(call.authorization, "Bearer test-token");
+      }
     },
   );
 });

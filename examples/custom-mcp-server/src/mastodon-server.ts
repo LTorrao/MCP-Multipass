@@ -66,6 +66,21 @@ export const MASTODON_TOOLS: ToolDefinition[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: "mastodon_trending_tags",
+    description:
+      "List the Mastodon instance's currently trending hashtags (name, url, and the latest day's post and people counts).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: {
+          type: "number",
+          description: "Maximum number of hashtags to return (1-40, default 20).",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
 ];
 
 export interface MastodonMcpServerOptions {
@@ -331,6 +346,55 @@ async function getPost(context: MastodonRequestContext, args: Record<string, unk
   );
 }
 
+const TRENDING_TAGS_DEFAULT_LIMIT = 20;
+
+/**
+ * Reads a numeric counter from the tag history entry with the greatest `day`
+ * timestamp (the latest full day of statistics the instance reports).
+ */
+function tagHistoryCount(tag: any, field: "uses" | "accounts"): number {
+  const history = Array.isArray(tag?.history) ? tag.history : [];
+  let best: any = null;
+  for (const entry of history) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const day = Number.parseInt(String((entry as any).day ?? ""), 10);
+    if (!Number.isFinite(day) || (best !== null && day < Number.parseInt(String(best.day ?? ""), 10))) continue;
+    best = entry;
+  }
+  if (best === null) return 0;
+  const value = Number.parseInt(String((best as any)[field] ?? ""), 10);
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+async function trendingTags(context: MastodonRequestContext, args: Record<string, unknown>): Promise<ToolCallResult> {
+  let limit = TRENDING_TAGS_DEFAULT_LIMIT;
+  if (args.limit !== undefined) {
+    if (typeof args.limit !== "number" || !Number.isFinite(args.limit)) {
+      throw new ToolInputError("Argument 'limit' must be a number.");
+    }
+    limit = Math.min(MAX_POSTS_LIMIT, Math.max(MIN_POSTS_LIMIT, Math.trunc(args.limit)));
+  }
+
+  let payload: any;
+  try {
+    payload = await mastodonFetch(context, `${context.instanceUrl}/api/v1/trends/tags?limit=${limit}`);
+  } catch (error) {
+    // Older Mastodon releases expose trends under /api/v1/trends.
+    if (!(error instanceof UpstreamError) || error.status !== 404) {
+      throw error;
+    }
+    payload = await mastodonFetch(context, `${context.instanceUrl}/api/v1/trends?limit=${limit}`);
+  }
+  const list: unknown[] = Array.isArray(payload) ? payload : [];
+  const tags = list.map((tag: any) => ({
+    name: typeof tag?.name === "string" ? tag.name : "",
+    url: typeof tag?.url === "string" ? tag.url : "",
+    uses: tagHistoryCount(tag, "uses"),
+    accounts: tagHistoryCount(tag, "accounts"),
+  }));
+  return textResult(JSON.stringify(tags));
+}
+
 async function callMastodonTool(
   context: MastodonRequestContext,
   name: string,
@@ -341,6 +405,8 @@ async function callMastodonTool(
       return await listPosts(context, args);
     case "mastodon_get_post":
       return await getPost(context, args);
+    case "mastodon_trending_tags":
+      return await trendingTags(context, args);
     default:
       throw new ToolInputError(`Unknown tool: ${name}`);
   }

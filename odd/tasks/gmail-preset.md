@@ -12,12 +12,15 @@ Goal: presenter-only live demo in the TypeScript web sample: sign in with a Goog
 
 ## Tasks
 
-- T1 — Core/SDK: gmail profile + extra authorization params pass-through + unit tests. Surfaces: `packages/core/`, `packages/sdk-js/`. Route: inline. Commit: pending T1 commit
-- T2 — Gmail MCP server mode + tests. Surfaces: `examples/custom-mcp-server/`. Route: worker. Commit: feat(custom-mcp-server): gmail MCP server mode
-- T3 — Web sample Gmail preset, home inbox view with sign in/out, server auto-start + tests. Surfaces: `examples/web-sample/`. Route: worker. Commit: feat(web-sample): gmail login/logout and inbox list
-- T4 — Docs, env template, verify suite + live presenter check with user's Google OAuth client. Route: inline. Commit: docs(web-sample): gmail presenter setup
+- T1 — Core/SDK: gmail profile + extra authorization params pass-through + unit tests. Surfaces: `packages/core/`, `packages/sdk-js/`. Route: inline. Commit: 9170a1c
+- T2 — Gmail MCP server mode + tests. Surfaces: `examples/custom-mcp-server/`. Route: worker. Commit: 712aded
+- T3 — Web sample Gmail preset, home inbox view with sign in/out, server auto-start + tests. Surfaces: `examples/web-sample/`. Route: worker. Commit: c4e54e3
+- T4 — Docs, env template, verify suite + live presenter check with user's Google OAuth client. Route: inline. Commit: docs(web-sample): gmail presenter setup (live presenter check pending user Google OAuth client)
 
 ## Log
 
 L1 — User request (verbatim): "it is fine. I see the posts list, but can you make it so that I can login (and logout) to mail google account and see a list of my emails isntead?" Follow-up choice: "Real Gmail via Google OAuth (presenter-only)".
 L2 — Exploration findings: Google serves RFC 8414 metadata at https://accounts.google.com/.well-known/oauth-authorization-server (HTTP 200, no registration_endpoint) so pre-registered client works; SDK resource metadata discovery needs the MCP server to return 401 with resource_metadata; existing custom server has no auth plumbing; web sample presets hardcoded in `_profilesPayload` and home posts rendered server-side.
+
+L3 — T1 committed 9170a1c (core gmail profile + SDK authorizationParams pass-through; packages/core/test/core.test.ts and packages/sdk-js/test/sdk.test.ts pass 9/9). T2 committed 712aded (examples/custom-mcp-server/src/gmail-server.ts + 11 mocked-fetch unit tests; tests/scripts/run-unit.ts 44/44 pass). T3 committed c4e54e3 (web sample gmail profile, Gmail MCP auto-start, Sign in with Google / inbox / mail page / Sign out, unconfigured posts feed unchanged; examples/web-sample/test/*.test.ts 11/11 pass). Full JS suite `node tests/scripts/run-all.ts` green: unit 44, integration 4, conformance 5, security 8, interop 2, 0 fail.
+L4 — T4 docs: examples/web-sample/README.md documents the Google Cloud desktop OAuth client setup, GMAIL_* env keys, home inbox behavior and /mail/:id route; examples/web-sample env template added with placeholder keys only. Live presenter check awaits the user's Google OAuth client credentials in the gitignored local env file.

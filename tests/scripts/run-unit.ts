@@ -9,6 +9,7 @@ const testFiles = [
   "packages/mcp-client/test/mcp-client.test.ts",
   "packages/core/test/core.test.ts",
   "packages/sdk-js/test/sdk.test.ts",
+  "examples/custom-mcp-server/test/gmail-server.test.ts",
 ];
 
 console.log(`[unit] running ${testFiles.length} package unit test files`);

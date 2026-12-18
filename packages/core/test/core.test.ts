@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   ConnectionRegistry,
   getGenericProfile,
+  getGmailProfile,
   getGithubProfile,
   getNotionProfile,
   resolveProfile,
@@ -25,6 +26,29 @@ test("GitHub profile omits client when env credentials are absent", () => {
   const profile = getGithubProfile({});
   assert.equal(profile.client, undefined);
   assert.equal(profile.registration, "pre-registered");
+});
+
+test("Gmail profile uses pre-registered client, Google scopes, and offline authorization params", () => {
+  const profile = getGmailProfile({
+    GMAIL_CLIENT_ID: "google-client-id",
+    GMAIL_CLIENT_SECRET: "google-client-secret",
+  });
+  assert.equal(profile.id, "gmail");
+  assert.equal(profile.name, "Gmail");
+  assert.equal(profile.url, "http://127.0.0.1:8787/mcp");
+  assert.equal(profile.registration, "pre-registered");
+  assert.equal(profile.client?.clientId, "google-client-id");
+  assert.equal(profile.client?.clientSecret, "google-client-secret");
+  assert.deepEqual(profile.scopes, [
+    "https://www.googleapis.com/auth/gmail.readonly",
+    "openid",
+    "email",
+  ]);
+  assert.deepEqual(profile.authorizationParams, { access_type: "offline", prompt: "consent" });
+  const customUrl = getGmailProfile({ GMAIL_MCP_URL: "http://127.0.0.1:9999/mcp" });
+  assert.equal(customUrl.url, "http://127.0.0.1:9999/mcp");
+  assert.equal(customUrl.client, undefined);
+  assert.equal(resolveProfile("gmail", { GMAIL_CLIENT_ID: "id" }).id, "gmail");
 });
 
 test("Notion profile uses dynamic registration and explicit resource", () => {

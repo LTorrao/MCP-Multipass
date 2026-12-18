@@ -220,6 +220,7 @@ test("SDK runs discovery, PKCE authorization, token vault storage, and authorize
       url: `${authServer.baseUrl}/mcp`,
       scopes: ["mcp:tools"],
       client: { clientId: "mcp-multipass-test-client" },
+      authorizationParams: { access_type: "offline", prompt: "consent" },
     });
     assert.equal(connectionId, `${authServer.baseUrl}/mcp`);
     assert.equal(authorizationUrls.length, 1);
@@ -227,6 +228,8 @@ test("SDK runs discovery, PKCE authorization, token vault storage, and authorize
     assert.equal(authorizationUrl.searchParams.get("code_challenge_method"), "S256");
     assert.equal(authorizationUrl.searchParams.get("resource"), `${authServer.baseUrl}/mcp`);
     assert.equal(authorizationUrl.searchParams.get("scope"), "mcp:tools");
+    assert.equal(authorizationUrl.searchParams.get("access_type"), "offline");
+    assert.equal(authorizationUrl.searchParams.get("prompt"), "consent");
 
     const tools = await multipass.tools.list(connectionId);
     assert.ok(tools.some((tool) => tool.name === "echo"));

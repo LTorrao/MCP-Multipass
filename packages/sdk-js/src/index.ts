@@ -251,6 +251,7 @@ export class Multipass {
         state,
         codeChallenge: pkce.challenge,
         resource,
+        ...(profile.authorizationParams ? { extraParams: profile.authorizationParams } : {}),
       });
 
       const callbackPromise = callbackServer.waitForCallback(600000);

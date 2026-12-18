@@ -2,6 +2,10 @@
 
 A conventional blog website plus a tiny zero-dependency Node HTTP server (Node 24 runs `.ts` directly via type stripping). Posts, feedback and integrations all flow through the existing `@mcp-multipass/sdk-js` SDK for authorization, token vault operations, tool discovery, and tool invocation. **No AI model or AI service is involved.**
 
+## Run the packaged build (Windows, no Node.js)
+
+For a zero-setup demo, download `MCP-Multipass-WebSample-Win64.zip` from the GitHub Releases page (see the root `README.md` for the current release link), extract it, and double-click `WebSample.exe`. It serves the blog on `http://127.0.0.1:8800` (next free port if busy), opens the browser automatically, and starts/stops the bundled local MCP server (`McpServer/mcp-server.exe`) for the offline demo data. No Node.js, npm, terminal, or environment variables are needed. Pass `--no-open` to skip opening the browser. Build instructions: `scripts/standalone-web-sample/README.md`.
+
 ## Run locally
 
 From the repository root (Node 24, no npm install required), one command:

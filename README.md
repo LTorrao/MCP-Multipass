@@ -47,6 +47,8 @@ node examples/custom-mcp-server/src/server.ts
 node examples/web-sample/src/server.ts
 ```
 
+Prebuilt Windows download (no Node.js needed): `MCP-Multipass-WebSample-Win64.zip` from GitHub Releases — extract it, double-click `WebSample.exe`, and the blog opens in your browser with the bundled local MCP server started automatically (build: `scripts/standalone-web-sample/`).
+
 In the browser: connect the local server by URL, use the GitHub/Notion presets, add any compatible MCP server by URL, list and call tools. For live GitHub authorization, create a GitHub OAuth App (callback `http://127.0.0.1:8765/callback`) and put `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` in `examples/web-sample/.env.local` (see `examples/web-sample/README.md`; the file is gitignored). Notion uses dynamic client registration — no credentials to configure.
 
 ### C# sample (.NET native SDK)

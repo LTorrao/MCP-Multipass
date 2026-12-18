@@ -1026,7 +1026,7 @@ internal static class Program
 
         var tools = await multipass.Tools.ListAsync(connectionId);
         var names = tools.Select(tool => tool.Name).OrderBy(name => name, StringComparer.Ordinal).ToList();
-        Check.Equal("echo,list_files,time", string.Join(",", names), "Custom server tool names");
+        Check.Equal("echo,list_files,posts_get,posts_list,tasks_create,tasks_delete,tasks_list,tasks_update,time", string.Join(",", names), "Custom server tool names");
 
         var echo = await multipass.Tools.CallAsync(connectionId, "echo", new JsonObject { ["message"] = "hello from dotnet sdk" });
         Check.True(echo.IsError != true, "Echo is not an error");

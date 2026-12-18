@@ -101,7 +101,7 @@ test("web sample connects to a generic no-auth MCP server by URL, lists tools, a
     const listed = await postJson(`${web.baseUrl}/api/tools/list`, { connection: serverUrl });
     assert.equal(listed.status, 200);
     const toolNames = (listed.body.tools as any[]).map((tool) => tool.name).sort();
-    assert.deepEqual(toolNames, ["echo", "list_files", "time"]);
+    assert.deepEqual(toolNames, ["echo", "list_files", "posts_get", "posts_list", "tasks_create", "tasks_delete", "tasks_list", "tasks_update", "time"]);
     for (const tool of listed.body.tools as any[]) {
       assert.equal(tool.inputSchema?.type, "object");
     }

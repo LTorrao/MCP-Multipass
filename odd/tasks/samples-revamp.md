@@ -1,0 +1,38 @@
+# MCP Multipass — Samples revamp
+
+Feature: make the three samples feel like common software (a blog website, a desktop todo app, a packaged Unreal game) so judges can feel what it is like to integrate services via MCP Multipass. Branch: `ODD`.
+
+## Specs
+
+S1 — Judges' feel.
+"I want the judges to get a feel of what it would be like to integrate a service or several services to a common website, a common app, and a common unreal game"
+
+S2 — Compiled game.
+"a compiled and runnable game, not an unreal engine level that requires installing the engine to run"
+
+S3 — Engine version.
+"I prefer UE5.9, please" — engine located at `X:\UnrealEngine-5.9.0-preview-1` (preview build).
+
+S4 — Webpage.
+"Make the wepage feel like a common webpage (for instance, a blog, or a shop, etc)" — chosen skin: **Blog** with Notion as CMS. Offline-deterministic `posts` toolset on the local custom MCP server as the default CMS; Notion sync is the live-provider proof. Current connection controls become an "Integrations" page. Reader feedback files to GitHub issues via the pre-registered OAuth App.
+
+S5 — Desktop app.
+"make the app feel like a common app (such as a todo list app, etc)" — chosen shape: **WPF desktop todo app**. Task sync over MCP via a `tasks` toolset on the local custom MCP server (offline default) with optional Notion database as cloud store. Console sample remains the minimal CLI proof.
+
+S6 — Game.
+"the game could be an Unreal Engine sample to which we would add services via our solution" — plugin must package into the game (move into project `Plugins/`); in-game MCP-backed features (news/events feed, cloud save); delivered as a **packaged Windows zip attached to a GitHub Release**. Publishing the release is an explicit user decision.
+
+## Tasks
+
+T1 | S4, S5 | inline | Add `posts` and `tasks` toolsets to the local custom MCP server (test-first) | commit: pending
+T2 | S4 | worker | Blog skin for the TypeScript web sample: site UI, Integrations page, posts-over-MCP CMS (local + Notion sync), GitHub feedback | commit: pending
+T3 | S5 | worker | WPF todo desktop app (`examples/dotnet-wpf-todo`) with MCP task sync | commit: pending
+T4 | S3, S6 | worker | Verify `MCPMultipass` plugin on UE 5.9.0-preview-1; restructure for packaging; headless smoke | commit: pending
+T5 | S2, S6 | worker | Package Windows zip of the game; prepare GitHub Release assets (publish only on explicit user go) | commit: pending
+
+## Log
+
+L1 — User's original request verbatim:
+"I want the judges to get a feel of what it would be like to integrate a service or several services to a common website, a common app, and a common unreal game (also, a compiled and runnable game, not an unreal engine level that requires installing the engine to run (also, I prefer UE5.9, please). So, I need to improve the samples, please. Make the wepage feel like a common webpage (for instance, a blog, or a shop, etc); make the app feel like a common app (such as a todo list app, etc), and the game could be an Unreal Engine sample to which we would add services via our solution)"
+
+L2 — Decisions: webpage skin "Blog (Notion CMS)"; C# app "WPF desktop GUI"; engine "(custom) X:\UnrealEngine-5.9.0-preview-1"; game delivery "Packaged zip + Release".

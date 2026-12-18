@@ -6,7 +6,7 @@ const commands: Array<{ label: string; args: string[] }> = [
   { label: "unit", args: ["tests/scripts/run-unit.ts"] },
   {
     label: "integration",
-    args: ["--test", "tests/integration/local-fixtures.test.ts"],
+    args: ["--test", "tests/integration/local-fixtures.test.ts", "tests/integration/sample-toolsets.test.ts"],
   },
   {
     label: "conformance",

@@ -103,7 +103,7 @@ async function main(): Promise<void> {
     const customTools = await postJson(`${baseUrl}/api/tools/list`, { connection: customUrl });
     assert(customTools.status === 200, `custom tools/list returned ${customTools.status}`);
     const customToolNames = (customTools.body.tools as any[]).map((tool) => tool.name).sort();
-    assert(customToolNames.join(",") === "echo,list_files,time", `unexpected custom tools: ${customToolNames.join(",")}`);
+    assert(customToolNames.join(",") === "echo,list_files,posts_get,posts_list,tasks_create,tasks_delete,tasks_list,tasks_update,time", `unexpected custom tools: ${customToolNames.join(",")}`);
 
     const echo = await postJson(`${baseUrl}/api/tools/call`, {
       connection: customUrl,

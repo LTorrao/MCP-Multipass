@@ -169,7 +169,7 @@ test("conformance: SSE response parsing handles event framing and selects the ma
     const tools = await client.listTools();
     assert.deepEqual(
       tools.map((tool) => tool.name).sort(),
-      ["echo", "list_files", "time"],
+      ["echo", "list_files", "posts_get", "posts_list", "tasks_create", "tasks_delete", "tasks_list", "tasks_update", "time"],
     );
     const result = await client.callTool("echo", { message: "sse hello" });
     assert.equal(result.content?.[0]?.text, "sse hello");

@@ -181,7 +181,7 @@ test("SDK connect generic no-auth server, list and call tools", async () => {
     const tools = await multipass.tools.list(id);
     assert.deepEqual(
       tools.map((tool) => tool.name).sort(),
-      ["echo", "list_files", "time"],
+      ["echo", "list_files", "posts_get", "posts_list", "tasks_create", "tasks_delete", "tasks_list", "tasks_update", "time"],
     );
     const result = await multipass.tools.call(id, "echo", { message: "hello from sdk" });
     assert.equal(result.content?.[0]?.text, "hello from sdk");

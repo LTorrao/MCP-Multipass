@@ -52,7 +52,7 @@ test("SDK connects to the local custom MCP server by URL and invokes tools", asy
     const tools = await multipass.tools.list(connectionId);
     assert.deepEqual(
       tools.map((tool) => tool.name).sort(),
-      ["echo", "list_files", "time"],
+      ["echo", "list_files", "posts_get", "posts_list", "tasks_create", "tasks_delete", "tasks_list", "tasks_update", "time"],
     );
     const echoed = await multipass.tools.call(connectionId, "echo", { message: "integration hello" });
     assert.equal(echoed.isError, undefined);

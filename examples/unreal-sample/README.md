@@ -224,7 +224,7 @@ Packaging command used for the release archive:
 "X:\UnrealEngine-5.9.0-preview-1\Engine\Build\BatchFiles\RunUAT.bat" BuildCookRun -project="X:\MCP-Multipass\examples\unreal-sample\UnrealSample.uproject" -noP4 -platform=Win64 -clientconfig=Shipping -cook -build -stage -pak -archive -archivedirectory="X:\MCP-Multipass\dist\unreal" -utf8output -nocompileeditor
 ```
 
-Published build: [v0.1.2 release](https://github.com/LTorrao/MCP-Multipass/releases/tag/v0.1.5) (`MCP-Multipass-UnrealSample-Win64.zip`).
+Published build: [latest release](https://github.com/LTorrao/MCP-Multipass/releases/latest) (`MCP-Multipass-UnrealSample-Win64.zip`; the all-in-one `MCP-Multipass-Windows-Samples.zip` bundle also includes it with `Start-UnrealSample.bat`).
 
 After packaging, copy the standalone server exe into the archive (`dist/unreal/Windows/McpServer/mcp-server.exe`) next to `UnrealSample.exe`, then rebuild `dist/MCP-Multipass-UnrealSample-Win64.zip` excluding `*.pdb`. Running the editor/UAT can inject an `AndroidFileServerRuntimeSettings` security token into `Config/DefaultEngine.ini`; revert that generated block before committing.
 

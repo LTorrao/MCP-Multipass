@@ -103,3 +103,9 @@ Out of sprint scope: React/Vue/Angular components, hosted service registry, full
 - Telegram replaced by Bluesky: the home page shows the top 10 trending topics from the public hosted bluesky-mcp-server (`https://bluesky.caseyjhand.com/mcp`, tool `bsky_get_trending {limit:10}`), read anonymously like Hugging Face, so no sign-in is needed. `BLUESKY_MCP_URL` overrides the endpoint; connection id `bluesky`.
 - The four service boxes (Hugging Face papers, GitHub repositories, Bluesky trends, Stack Overflow posts) now sit in a single 4x1 row (4 columns, 2 columns under 1100px, 1 under 640px); the Telegram tint became the Bluesky blue.
 - `src/telegram.ts` removed; tests updated (service-grid 4/4, web suite 32/32) with `BLUESKY_MCP_URL` pinned to an unreachable local URL in the other suites for offline determinism.
+
+### One-click Windows sample downloads (judges)
+
+- New `scripts/standalone-wpf-sample/`: publishes `examples/dotnet-wpf-todo` as a single-file self-contained Windows x64 `WpfRepos.exe` (no .NET runtime/SDK needed), stages it with a `README.txt`, zips it to `dist/MCP-Multipass-WpfRepos-Win64.zip`, and includes `check.ps1` (launches the staged exe with an isolated `LOCALAPPDATA` and asserts the `Multipass Repos` window appears).
+- New `scripts/standalone-windows-samples/`: assembles `dist/web-sample/`, `dist/wpf-sample/` and `dist/unreal/Windows/` into `dist/MCP-Multipass-Windows-Samples.zip` with `Start-All-Samples.bat`, per-sample launchers (`Start-WebSample.bat`, `Start-WpfRepos.bat`, `Start-UnrealSample.bat`) and a `README.txt`.
+- Root `README.md` now has a "Windows one-click downloads (judges)" table listing the all-in-one bundle and the three individual zips; web, WPF and Unreal sample READMEs point to the packaged builds.

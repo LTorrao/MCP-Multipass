@@ -37,6 +37,19 @@ The submission is a **working MVP demo and public repository**. The demo video i
 
 Requirements: Node.js v24+ (no `npm install` needed — the TypeScript code has zero external dependencies), the .NET 9/10 SDK for the C# sample, and Unreal Engine 5.9 for the Unreal sample. All commands run from the repository root.
 
+### Windows one-click downloads (judges)
+
+No Node.js, .NET SDK, Unreal Engine, or environment variables are needed. From the [latest release](https://github.com/LTorrao/MCP-Multipass/releases/latest):
+
+| Download | What you get | Run |
+|---|---|---|
+| `MCP-Multipass-Windows-Samples.zip` | All three samples in one folder | Extract, double-click `Start-All-Samples.bat` |
+| `MCP-Multipass-WebSample-Win64.zip` | Blog website (`WebSample.exe`) | Extract, double-click `WebSample.exe` |
+| `MCP-Multipass-WpfRepos-Win64.zip` | WPF desktop app (`WpfRepos.exe`) | Extract, double-click `WpfRepos.exe` |
+| `MCP-Multipass-UnrealSample-Win64.zip` | Unreal Engine 5.9 sample game | Extract, run `Windows/UnrealSample.exe` |
+
+The all-in-one bundle also contains `Start-WebSample.bat`, `Start-WpfRepos.bat`, and `Start-UnrealSample.bat` to launch one sample at a time. Each sample has a `README.txt` next to its executable. Build scripts live under `scripts/standalone-web-sample/`, `scripts/standalone-wpf-sample/`, `scripts/standalone-windows-samples/`, and `scripts/standalone-mcp-server/`.
+
 ### TypeScript web sample — proves all six criteria
 
 ```bash
@@ -47,13 +60,15 @@ node examples/custom-mcp-server/src/server.ts
 node examples/web-sample/src/server.ts
 ```
 
-Prebuilt Windows download (no Node.js needed): `MCP-Multipass-WebSample-Win64.zip` from GitHub Releases — extract it, double-click `WebSample.exe`, and the blog opens in your browser with the bundled local MCP server started automatically (build: `scripts/standalone-web-sample/`).
+Prebuilt Windows download (no Node.js needed): `MCP-Multipass-WebSample-Win64.zip` from GitHub Releases — extract it, double-click `WebSample.exe`, and the blog opens in your browser (build: `scripts/standalone-web-sample/`).
 
 In the browser: connect the local server by URL, use the GitHub/Notion presets, add any compatible MCP server by URL, list and call tools. For live GitHub authorization, create a GitHub OAuth App (callback `http://127.0.0.1:8765/callback`) and put `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` in `examples/web-sample/.env.local` (see `examples/web-sample/README.md`; the file is gitignored). Notion uses dynamic client registration — no credentials to configure.
 
 **Servers vs. the SDK:** MCP Multipass is the client half of MCP (discovery, OAuth, vault, tool calls). MCP is client–server, so tools always live on an MCP server — remote or local. The web sample starts **no local MCP servers by default**: the GitHub, Notion, Hugging Face, Bluesky and Stack Overflow presets are hosted remote MCP servers, the home page shows four MCP-loaded boxes in one row under the site logo — top 3 Hugging Face papers (anonymous), GitHub repositories, Bluesky trending topics and Stack Overflow activity — and nothing is spawned. Set `WEB_SAMPLE_START_LOCAL_SERVERS=1` to opt into the local example servers (offline blog feed, Gmail, Mastodon). See `examples/web-sample/README.md`.
 
-### C# sample (.NET native SDK)
+### C# samples (.NET native SDK)
+
+Prebuilt Windows desktop app (no .NET SDK or Node.js needed): `MCP-Multipass-WpfRepos-Win64.zip` from GitHub Releases — extract it and double-click `WpfRepos.exe`; sign in with GitHub from the Integrations panel to list your repositories (build: `scripts/standalone-wpf-sample/`).
 
 ```bash
 # Start the local custom MCP server first (command above), then:
@@ -74,7 +89,7 @@ See `examples/dotnet-sample/README.md` for GitHub/Notion/generic-URL options.
 
 Expected: `MCP SMOKE TEST PASS: 9 tools; echo -> hello from unreal`. See `examples/unreal-sample/README.md` and `examples/unreal-sample/Plugins/MCPMultipass/README.md`.
 
-Prebuilt Windows game (no Unreal Engine or Node.js needed): download `MCP-Multipass-UnrealSample-Win64.zip` from the [v0.1.2 release](https://github.com/LTorrao/MCP-Multipass/releases/tag/v0.1.5), extract it, and run `UnrealSample.exe`. The game opens the GitHub repositories feed by default (device flow at `github.com/login/device` with the embedded public client ID) over a small playable showcase scene; `-mcpfeedmode=posts` uses the bundled local MCP server instead.
+Prebuilt Windows game (no Unreal Engine or Node.js needed): download `MCP-Multipass-UnrealSample-Win64.zip` from the [latest release](https://github.com/LTorrao/MCP-Multipass/releases/latest), extract it, and run `Windows/UnrealSample.exe`. The game opens the GitHub repositories feed by default (device flow at `github.com/login/device` with the embedded public client ID) over a small playable showcase scene; `-mcpfeedmode=posts` uses the bundled local MCP server instead.
 
 ### Tests and smoke checks
 

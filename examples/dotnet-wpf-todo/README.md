@@ -14,6 +14,10 @@ A desktop repository viewer (WPF, .NET 9) that feels like a normal local app and
   3. Pull `tasks_list` and merge remote changes into the local store; new remote tasks are added locally.
   4. Remove local copies of tasks that were deleted on the server.
 
+## Run the packaged build (Windows, no .NET SDK)
+
+For a zero-setup demo, download `MCP-Multipass-WpfRepos-Win64.zip` from the GitHub Releases page (see the root `README.md`), extract it, and double-click `WpfRepos.exe`. It is a single-file self-contained Windows x64 build: no .NET runtime, Node.js, or environment variables are required. Sign in with GitHub from the Integrations panel; the app then lists your repositories under **My Repos**. Build instructions: `scripts/standalone-wpf-sample/README.md`.
+
 ## Prerequisites
 
 - Windows with the .NET 9 SDK (WPF) installed.
@@ -30,6 +34,13 @@ dotnet run --project examples/dotnet-wpf-todo
 Sign in with GitHub from the Integrations panel to load your repositories.
 
 ## Build and tests
+
+Package the standalone exe and zip:
+
+```bash
+node scripts/standalone-wpf-sample/build.mjs
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/standalone-wpf-sample/check.ps1
+```
 
 ```bash
 dotnet build examples/dotnet-wpf-todo

@@ -451,21 +451,21 @@ public static class OAuth
             var status = (int)response.StatusCode;
             var text = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             string? errorCode = null;
-            if (!response.IsSuccessStatusCode)
+            // RFC 8628 servers (and GitHub) may report pending/slow_down errors
+            // with HTTP 200, so inspect the payload regardless of status code.
+            try
             {
-                try
+                using var errorDocument = JsonDocument.Parse(text.Length > 0 ? text : "{}");
+                if (errorDocument.RootElement.ValueKind == JsonValueKind.Object &&
+                    errorDocument.RootElement.TryGetProperty("error", out var errorElement) &&
+                    errorElement.ValueKind == JsonValueKind.String)
                 {
-                    using var errorDocument = JsonDocument.Parse(text.Length > 0 ? text : "{}");
-                    if (errorDocument.RootElement.TryGetProperty("error", out var errorElement) &&
-                        errorElement.ValueKind == JsonValueKind.String)
-                    {
-                        errorCode = errorElement.GetString();
-                    }
+                    errorCode = errorElement.GetString();
                 }
-                catch (JsonException)
-                {
-                    // Fall through to a failed token request below.
-                }
+            }
+            catch (JsonException)
+            {
+                // Fall through to a failed token request below.
             }
             if (errorCode == "authorization_pending")
             {

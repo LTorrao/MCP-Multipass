@@ -1356,8 +1356,9 @@ internal static class Program
                 tokenAttempts++;
                 if (tokenAttempts == 1)
                 {
+                    // GitHub reports pending device authorization with HTTP 200.
                     return new MiniHttpServer.Response(
-                        400,
+                        200,
                         new Dictionary<string, string> { ["Content-Type"] = "application/json" },
                         JsonSerializer.Serialize(new { error = "authorization_pending" }));
                 }

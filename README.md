@@ -48,7 +48,7 @@ No Node.js, .NET SDK, Unreal Engine, or environment variables are needed. From t
 | `MCP-Multipass-WpfRepos-Win64.zip` | WPF desktop app (`WpfRepos.exe`) | Extract, double-click `WpfRepos.exe` |
 | `MCP-Multipass-UnrealSample-Win64.zip` | Unreal Engine 5.9 sample game | Extract, run `Windows/UnrealSample.exe` |
 
-The all-in-one bundle also contains `Start-WebSample.bat`, `Start-WpfRepos.bat`, and `Start-UnrealSample.bat` to launch one sample at a time. Each sample has a `README.txt` next to its executable. Build scripts live under `scripts/standalone-web-sample/`, `scripts/standalone-wpf-sample/`, `scripts/standalone-windows-samples/`, and `scripts/standalone-mcp-server/`.
+The all-in-one bundle also contains `Start-WebSample.bat`, `Start-WpfRepos.bat`, and `Start-UnrealSample.bat` to launch one sample at a time. The web and WPF packages and the all-in-one bundle include a `README.txt`. Build scripts live under `scripts/standalone-web-sample/`, `scripts/standalone-wpf-sample/`, `scripts/standalone-windows-samples/`, and `scripts/standalone-mcp-server/`.
 
 ### TypeScript web sample — proves all six criteria
 

@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
-$exe = Join-Path $PSScriptRoot 'dist\wpf-sample\WpfRepos.exe'
+$repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$exe = Join-Path $repoRoot 'dist\wpf-sample\WpfRepos.exe'
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("wpf-smoke-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tmp | Out-Null
 $oldLocal = $env:LOCALAPPDATA

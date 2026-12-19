@@ -41,7 +41,7 @@ GitHub Release:
   MCP-Multipass-WpfRepos-Win64.zip
   MCP-Multipass-UnrealSample-Win64.zip
 
-See the individual README.txt files in each folder for details.
+The WebSample and WpfRepos folders contain their own README.txt files; see the repository for Unreal sample controls and details.
 `;
 
 const LAUNCHERS = {

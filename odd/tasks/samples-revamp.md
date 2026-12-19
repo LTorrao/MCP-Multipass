@@ -125,3 +125,5 @@ L36 — User: "The game runs but i cannot see the character. Can we go back to Q
 L37 — User supplied Aria Blake UE project at `AriaBlake_Unreal` and asked: "first, lets try without making changes, just replace Quinn with Aria so we can try and see". T14: swap showcase pawn to `SKM_Ariablake` + `ABP_Ariablake`, no recoloring, with real packaged-build visual proof.
 
 L38 — User approved Aria: "It is looking wonderfully, thank you! Now please commit, push, and merge with main, and be back to ODD branch so we can try making the hair orange and the coat white". Next: recolor Aria hair orange, coat/shirt white.
+
+L39 — T15: recolor Aria hair orange and shirt/coat white (no other changes); verify in packaged window screenshot; leave uncommitted for user review.

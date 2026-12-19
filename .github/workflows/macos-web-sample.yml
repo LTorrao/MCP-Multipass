@@ -18,15 +18,19 @@ jobs:
       matrix:
         include:
           # macos-15 is Apple Silicon (arm64); macos-15-intel is x86_64.
+          # Node 24 SEA crashes at startup on macOS x64 (nodejs/node#59553),
+          # so the Intel job builds with Node 22 instead.
           - runner: macos-15
+            node: "24"
           - runner: macos-15-intel
+            node: "22"
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: ${{ matrix.node }}
 
       - name: Install build dependencies
         run: |

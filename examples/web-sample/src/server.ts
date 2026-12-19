@@ -5,7 +5,6 @@ import { readFile } from "node:fs/promises";
 import { isSea } from "node:sea";
 import { fileURLToPath } from "node:url";
 import { createWebSampleApp } from "./app.ts";
-import { BAKED_ENV } from "./baked-env.ts";
 import { ensureGmailMcpServer } from "./gmail-mcp.ts";
 import { ensureMastodonMcpServer } from "./mastodon-mcp.ts";
 import { ensureLocalMcpServer, isLocalServersEnabled } from "./local-mcp.ts";
@@ -95,7 +94,7 @@ function openBrowser(url: string): void {
 
 async function main(): Promise<void> {
   const fileEnv = await loadLocalEnv();
-  const env: Record<string, string | undefined> = { ...BAKED_ENV, ...fileEnv, ...process.env };
+  const env: Record<string, string | undefined> = { ...fileEnv, ...process.env };
   const explicitPort = env.PORT !== undefined && env.PORT.trim() !== "";
   const basePort = Number(env.PORT ?? "8800");
   const host = env.HOST ?? "127.0.0.1";

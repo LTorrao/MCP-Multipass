@@ -14,6 +14,8 @@ import {
   loadBlogPosts,
   renderErrorPage,
   renderFeedbackPage,
+  renderGithubDeviceErrorPage,
+  renderGithubDevicePage,
   renderHomePage,
   renderMailPage,
   renderMastodonPostPage,
@@ -45,7 +47,15 @@ import {
   loadHuggingFacePapers,
   resolveHuggingFaceMcpUrl,
 } from "./huggingface.ts";
-import { loadGithubHomeState, GITHUB_CONNECTION_ID } from "./github.ts";
+import {
+  ensureGithubConnection,
+  loadGithubHomeState,
+  pollGithubDeviceFlow,
+  publicGithubError,
+  startGithubDeviceFlow,
+  GITHUB_CONNECTION_ID,
+} from "./github.ts";
+import type { GithubDeviceFlowState } from "./github.ts";
 import { loadBlueskyHomeState, resolveBlueskyMcpUrl, BLUESKY_CONNECTION_ID } from "./bluesky.ts";
 import {
   loadStackOverflowHomeState,
@@ -205,6 +215,7 @@ export class WebSampleApp {
   readonly publicDir: string;
   readonly metadata: Map<string, ConnectionMetadata>;
   readonly attempts: Map<string, AuthorizationAttempt>;
+  readonly githubFlows: Map<string, GithubDeviceFlowState>;
 
   constructor(options: WebSampleOptions = {}) {
     this.env = options.env ?? process.env;
@@ -226,6 +237,7 @@ export class WebSampleApp {
     this.publicDir = options.publicDir ?? (embeddedAssets ? "" : fileURLToPath(new URL("../public/", import.meta.url)));
     this.metadata = new Map();
     this.attempts = new Map();
+    this.githubFlows = new Map();
   }
 
   async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -249,6 +261,106 @@ export class WebSampleApp {
         const bluesky = await loadBlueskyHomeState(this);
         const stackOverflow = await loadStackOverflowHomeState(this);
         htmlResponse(res, 200, renderHomePage(listing, papers, github, bluesky, stackOverflow));
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/github/signin") {
+        try {
+          const flow = await startGithubDeviceFlow(this);
+          res.writeHead(303, {
+            location: `/github/signin/${encodeURIComponent(flow.id)}`,
+            "cache-control": "no-store",
+          });
+          res.end();
+        } catch {
+          htmlResponse(
+            res,
+            502,
+            renderGithubDeviceErrorPage(
+              "GitHub sign-in unavailable",
+              "GitHub sign-in is unavailable right now. Try again in a moment.",
+            ),
+          );
+        }
+        return;
+      }
+
+      if (method === "GET" && url.pathname.startsWith("/github/signin/")) {
+        let flowId = "";
+        try {
+          flowId = decodeURIComponent(url.pathname.slice("/github/signin/".length));
+        } catch {
+          flowId = "";
+        }
+        if (!/^[A-Za-z0-9_-]{1,128}$/.test(flowId)) {
+          htmlResponse(
+            res,
+            404,
+            renderGithubDeviceErrorPage("GitHub sign-in expired", "This sign-in session is unknown or has expired."),
+          );
+          return;
+        }
+        const flow = this.githubFlows.get(flowId);
+        if (!flow) {
+          htmlResponse(
+            res,
+            404,
+            renderGithubDeviceErrorPage("GitHub sign-in expired", "This sign-in session is unknown or has expired."),
+          );
+          return;
+        }
+        const result = await pollGithubDeviceFlow(this, flow);
+        if (result.status === "pending") {
+          htmlResponse(
+            res,
+            200,
+            renderGithubDevicePage({
+              userCode: flow.userCode,
+              verificationUri: flow.verificationUri,
+              intervalSeconds: result.intervalSeconds,
+            }),
+          );
+          return;
+        }
+        if (result.status === "success") {
+          if (flow.attemptId !== undefined) {
+            const attempt = this.attempts.get(flow.attemptId);
+            if (attempt) {
+              attempt.status = "connected";
+              attempt.connectionId = GITHUB_CONNECTION_ID;
+            }
+          }
+          // Establish the GitHub MCP connection so the home page and the
+          // Integrations page see it as connected immediately.
+          await ensureGithubConnection(this);
+          res.writeHead(303, { location: "/", "cache-control": "no-store" });
+          res.end();
+          return;
+        }
+        if (result.status === "expired") {
+          htmlResponse(
+            res,
+            200,
+            renderGithubDeviceErrorPage("GitHub sign-in expired", "The sign-in code expired before it was approved."),
+          );
+          return;
+        }
+        if (result.status === "denied") {
+          htmlResponse(
+            res,
+            200,
+            renderGithubDeviceErrorPage("GitHub sign-in denied", "GitHub authorization was denied."),
+          );
+          return;
+        }
+        htmlResponse(
+          res,
+          502,
+          renderGithubDeviceErrorPage(
+            "GitHub sign-in failed",
+            "GitHub sign-in is unavailable right now. Try again in a moment.",
+          ),
+        );
         return;
       }
 
@@ -577,7 +689,7 @@ export class WebSampleApp {
   _profilesPayload(): Record<string, unknown> {
     const localUrl = resolveLocalMcpUrl(this.env);
     const localEnabled = isLocalServersEnabled(this.env);
-    const githubConfigured = Boolean(this.env.GITHUB_CLIENT_ID && this.env.GITHUB_CLIENT_SECRET);
+    const githubConfigured = true;
     const remoteProfiles = [
       {
         id: "github",
@@ -671,6 +783,9 @@ export class WebSampleApp {
     }
     if (profile === MASTODON_CONNECTION_ID) {
       return await this._connectMastodon(body);
+    }
+    if (profile === "github") {
+      return await this._connectGithubDevice();
     }
     const target =
       profile === HUGGINGFACE_CONNECTION_ID
@@ -793,6 +908,24 @@ export class WebSampleApp {
       connectionId: outcome.connectionId,
       connection: await this._describeConnection(outcome.connectionId),
     };
+  }
+
+  /**
+   * GitHub preset connect: starts the OAuth device flow (RFC 8628) with the
+   * public client id and returns the device-code page URL to open.
+   */
+  async _connectGithubDevice(): Promise<Record<string, unknown>> {
+    let flow: GithubDeviceFlowState;
+    try {
+      flow = await startGithubDeviceFlow(this);
+    } catch {
+      throw new HttpError(502, publicGithubError(new Error("GitHub device flow start failed")));
+    }
+    const attemptId = randomUUID();
+    flow.attemptId = attemptId;
+    const authorizationUrl = `/github/signin/${encodeURIComponent(flow.id)}`;
+    this.attempts.set(attemptId, { id: attemptId, status: "pending", authorizationUrl });
+    return { status: "authorization_required", attemptId, authorizationUrl };
   }
 
   /**

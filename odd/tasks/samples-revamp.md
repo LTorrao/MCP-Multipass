@@ -35,6 +35,8 @@ T8 | S1, S2, S6 | worker | Unreal polish: real mannequin character (SKM_Manny_Si
 
 T9 | L27 | worker | Bake GitHub OAuth client id/credential into packaged WebSample builds (esbuild BAKED_ENV injection, build-time dotenv fallback, CI env pass-through, tests, docs) | commit: pending
 
+T10 | L30 | worker | Web sample GitHub sign-in via device flow with public client id only; remove baked credential injection | commit: pending
+
 ## Log
 
 L1 — User's original request verbatim:
@@ -99,3 +101,5 @@ L27 — User follow-up (packaged Mac arm64 test, GitHub box): verbatim "I could 
 L28 — T9 delivered (`6f27d59`, merged with README/image edits from `main`): packaged WebSample builds bake GITHUB_CLIENT_ID/GITHUB_CLIENT_SECRET at build time (esbuild `baked-env.ts` replacement, lowest-precedence merge in `server.ts`, build-script dotenv fallback); macOS workflow maps encrypted repo variables WEB_SAMPLE_GITHUB_CLIENT_ID/WEB_SAMPLE_GITHUB_CLIENT_SECRET into the build. Tests 36/36; local Win64 exe home page shows "Sign in with GitHub". Workflow run 50498018842 success; release v0.2.0 assets refreshed: macOS arm64 (81,516,587 B), macOS x64 (43,311,829 B), WebSample Win64 (70,784,336 B), Windows-Samples bundle rebuilt and re-uploaded. Rotate the GitHub OAuth client credential after submission (baked into public zips).
 
 L29 — User follow-up (Mac first-launch workaround): verbatim "before I try it again on the mac, the previous time I had to do a workaround to be able to open it on the mac, can you fix it so that the judges experience is cleanly download, open and double click?" Evidence: `xattr -dr com.apple.quarantine .` + `chmod +x WebSample WebSample.command`. Fix: macOS `WebSample.command` launcher now strips the quarantine flag from its folder and restores exec bits before exec; README.txt and docs note the one-time right-click → Open fallback. Not notarized (no Apple Developer ID); zips rebuilt via workflow with release_tag v0.2.0.
+
+L30 — User follow-up (post-judging security): verbatim "Yes, I see now. I didnt understand at first. OK, then I want to keep the zips working longer term without a leaked secret, so implement the alternative we discussed of the device flow with the public client id only (no secret in the binary) that the .NET/Unreal samples are already using, please". Decision: replace baked GitHub client id+credential with GitHub OAuth device flow using the public OAuth App client id already used by the .NET/Unreal samples; remove the build-time credential baking from the standalone web sample.

@@ -41,53 +41,6 @@ const SEA_FUSE = "NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2";
 const forceFolderMode = process.env.WEB_SAMPLE_FORCE_NODE_FOLDER === "1";
 const useSea = !forceFolderMode && !(isMac && process.arch === "x64");
 
-export function parseEnvFile(text) {
-  const result = {};
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (line.length === 0 || line.startsWith("#")) continue;
-    const withoutExport = line.startsWith("export ") ? line.slice("export ".length).trim() : line;
-    const separator = withoutExport.indexOf("=");
-    if (separator <= 0) continue;
-    const key = withoutExport.slice(0, separator).trim();
-    let value = withoutExport.slice(separator + 1).trim();
-    if (
-      (value.startsWith('"') && value.endsWith('"') && value.length >= 2) ||
-      (value.startsWith("'") && value.endsWith("'") && value.length >= 2)
-    ) {
-      value = value.slice(1, -1);
-    }
-    if (key.length > 0) result[key] = value;
-  }
-  return result;
-}
-
-export function computeBakedEnv(env, dotenvText = "") {
-  const fileEnv = parseEnvFile(dotenvText);
-  const baked = {};
-  for (const key of ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"]) {
-    const fromEnv = env[key];
-    const value =
-      typeof fromEnv === "string" && fromEnv.trim() !== "" ? fromEnv : fileEnv[key];
-    if (typeof value === "string" && value.trim() !== "") {
-      baked[key] = value;
-    }
-  }
-  return baked;
-}
-
-export function bakedEnvPlugin(bakedEnv) {
-  return {
-    name: "bake-github-env",
-    setup(build) {
-      build.onLoad({ filter: /[\\/]baked-env\.ts$/ }, () => ({
-        contents: `export const BAKED_ENV = ${JSON.stringify(bakedEnv)};\n`,
-        loader: "ts",
-      }));
-    },
-  };
-}
-
 function parseOutPath(argv) {
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -164,7 +117,7 @@ ${isWindows ? "" : "- macOS first launch: the launcher clears the download quara
 - No Node.js, npm, or environment variables are required.
 - The site is served at http://127.0.0.1:8800 (if that port is busy, the next free port is used).
 - No local server is started: the home page shows four MCP-loaded boxes in one row — top 3 Hugging Face papers over MCP (https://huggingface.co/mcp, anonymous), GitHub repositories, Bluesky trending topics and Stack Overflow activity — and the Integrations page connects GitHub, Notion, Hugging Face, Bluesky, Stack Overflow, or any compatible MCP server by URL.
-- The home page's "Your GitHub repositories" box (sign in / sign out; lists your 10 most recently pushed repositories over MCP) uses GitHub OAuth credentials baked into this package at build time when configured; set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in the environment to override them.
+- The home page's "Your GitHub repositories" box (sign in / sign out; lists your 10 most recently pushed repositories over MCP) signs in with the GitHub OAuth device flow using a public client id: open https://github.com/login/device and enter the code shown on the sign-in page. No client secret is required; set GITHUB_CLIENT_ID in the environment to override the public client id.
 - The Bluesky home box reads anonymously (no sign-in); the Stack Overflow home box signs in from the page itself. BLUESKY_MCP_URL and STACKOVERFLOW_MCP_URL override their hosted endpoints. Gmail, Mastodon and Notion add no box to the home page; they are connected from the Integrations page.
 - Optional: set WEB_SAMPLE_START_LOCAL_SERVERS=1 in the environment to auto-start the bundled local MCP server (McpServer\\mcp-server.exe) for the offline blog feed, Gmail and Mastodon examples.
 - Pass --no-open to skip opening the browser (the URL is printed in the console).
@@ -193,22 +146,6 @@ async function main() {
   const assets = await collectPublicAssets();
   console.log(`Embedding ${Object.keys(assets).length} public asset(s).`);
 
-  let dotenvText = "";
-  if (!(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET)) {
-    try {
-      dotenvText = await readFile(resolve(repoRoot, "examples", "web-sample", ".env.local"), "utf8");
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-    }
-  }
-  const bakedEnv = computeBakedEnv(process.env, dotenvText);
-  const bakedKeys = Object.keys(bakedEnv);
-  if (bakedKeys.length > 0) {
-    console.log(`Baked GitHub sign-in credentials into the bundle (${bakedKeys.join(", ")}).`);
-  } else {
-    console.log("GitHub sign-in not configured: building without baked credentials.");
-  }
-
   const esbuild = await import("esbuild");
   await esbuild.build({
     entryPoints: [serverEntry],
@@ -218,7 +155,7 @@ async function main() {
     format: "cjs",
     outfile: bundlePath,
     logLevel: "info",
-    plugins: [embedPublicAssetsPlugin(assets), bakedEnvPlugin(bakedEnv)],
+    plugins: [embedPublicAssetsPlugin(assets)],
   });
 
   const launcherPath = useSea ? exePath : stageExePath;

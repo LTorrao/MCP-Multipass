@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { StoredTokenSet } from "../../../packages/token-vault/src/index.ts";
 import { findConnection, parseJson, resultText } from "./blog.ts";
 import type { BlogHost, GithubHomeState } from "./blog.ts";
@@ -6,14 +7,167 @@ export const GITHUB_CONNECTION_ID = "github";
 /** Hosted GitHub MCP server; override with GITHUB_MCP_URL (used by tests and self-hosted proxies). */
 export const GITHUB_MCP_URL = "https://api.githubcopilot.com/mcp/";
 export const GITHUB_REPOS_LIMIT = 10;
+/** RFC 8628 device flow endpoints; overridable for tests and proxies. */
+export const GITHUB_DEVICE_CODE_URL = "https://github.com/login/device/code";
+export const GITHUB_DEVICE_TOKEN_URL = "https://github.com/login/oauth/access_token";
+export const GITHUB_DEVICE_VERIFICATION_URI = "https://github.com/login/device";
+/** Public OAuth App client id shared with the .NET and Unreal samples (not a secret). */
+export const GITHUB_DEFAULT_CLIENT_ID = "Ov23li5CgFAjcmhmVZXf";
+export const GITHUB_DEVICE_SCOPES = ["repo", "read:user", "offline_access"];
 
-export function isGithubConfigured(env: Record<string, string | undefined>): boolean {
-  return Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET);
+export interface GithubDeviceFlowState {
+  id: string;
+  clientId: string;
+  deviceCode: string;
+  userCode: string;
+  verificationUri: string;
+  intervalSeconds: number;
+  expiresAt: number;
+  attemptId?: string;
+}
+
+export type GithubDevicePollResult =
+  | { status: "pending"; intervalSeconds: number }
+  | { status: "success" }
+  | { status: "expired" }
+  | { status: "denied" }
+  | { status: "error" };
+
+export function resolveGithubClientId(env: Record<string, string | undefined>): string {
+  const configured = env.GITHUB_CLIENT_ID?.trim();
+  return configured !== undefined && configured.length > 0 ? configured : GITHUB_DEFAULT_CLIENT_ID;
+}
+
+export function resolveGithubDeviceCodeUrl(env: Record<string, string | undefined>): string {
+  const configured = env.GITHUB_DEVICE_CODE_URL?.trim();
+  return configured !== undefined && configured.length > 0 ? configured : GITHUB_DEVICE_CODE_URL;
+}
+
+export function resolveGithubDeviceTokenUrl(env: Record<string, string | undefined>): string {
+  const configured = env.GITHUB_DEVICE_TOKEN_URL?.trim();
+  return configured !== undefined && configured.length > 0 ? configured : GITHUB_DEVICE_TOKEN_URL;
 }
 
 export function resolveGithubMcpUrl(env: Record<string, string | undefined>): string {
   const configured = env.GITHUB_MCP_URL?.trim();
   return configured !== undefined && configured.length > 0 ? configured : GITHUB_MCP_URL;
+}
+
+async function postDeviceForm(url: string, form: Record<string, string>): Promise<Record<string, unknown>> {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      accept: "application/json",
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams(form).toString(),
+  });
+  const text = await response.text();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error("GitHub device flow returned a non-JSON response");
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error("GitHub device flow returned an unexpected response");
+  }
+  return parsed as Record<string, unknown>;
+}
+
+export async function startGithubDeviceFlow(host: BlogHost): Promise<GithubDeviceFlowState> {
+  const clientId = resolveGithubClientId(host.env);
+  const parsed = await postDeviceForm(resolveGithubDeviceCodeUrl(host.env), {
+    client_id: clientId,
+    scope: GITHUB_DEVICE_SCOPES.join(" "),
+  });
+  const deviceCode = typeof parsed.device_code === "string" ? parsed.device_code : "";
+  const userCode = typeof parsed.user_code === "string" ? parsed.user_code : "";
+  const verificationUri =
+    typeof parsed.verification_uri === "string" && parsed.verification_uri.length > 0
+      ? parsed.verification_uri
+      : GITHUB_DEVICE_VERIFICATION_URI;
+  if (deviceCode.length === 0 || userCode.length === 0) {
+    throw new Error("GitHub device flow response is missing device_code or user_code");
+  }
+  const intervalSeconds =
+    typeof parsed.interval === "number" && parsed.interval > 0 ? parsed.interval : 5;
+  const expiresInSeconds =
+    typeof parsed.expires_in === "number" && parsed.expires_in > 0 ? parsed.expires_in : 900;
+  const now = Date.now();
+  for (const [id, existing] of host.githubFlows) {
+    if (existing.expiresAt <= now) host.githubFlows.delete(id);
+  }
+  const flow: GithubDeviceFlowState = {
+    id: randomUUID(),
+    clientId,
+    deviceCode,
+    userCode,
+    verificationUri,
+    intervalSeconds,
+    expiresAt: now + expiresInSeconds * 1000,
+  };
+  host.githubFlows.set(flow.id, flow);
+  return flow;
+}
+
+export async function pollGithubDeviceFlow(
+  host: BlogHost,
+  flow: GithubDeviceFlowState,
+): Promise<GithubDevicePollResult> {
+  if (Date.now() >= flow.expiresAt) {
+    host.githubFlows.delete(flow.id);
+    return { status: "expired" };
+  }
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = await postDeviceForm(resolveGithubDeviceTokenUrl(host.env), {
+      grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+      device_code: flow.deviceCode,
+      client_id: flow.clientId,
+    });
+  } catch {
+    return { status: "error" };
+  }
+  const errorCode = typeof parsed.error === "string" ? parsed.error : "";
+  if (errorCode === "authorization_pending") {
+    return { status: "pending", intervalSeconds: flow.intervalSeconds };
+  }
+  if (errorCode === "slow_down") {
+    flow.intervalSeconds += 5;
+    return { status: "pending", intervalSeconds: flow.intervalSeconds };
+  }
+  if (errorCode === "expired_token") {
+    host.githubFlows.delete(flow.id);
+    return { status: "expired" };
+  }
+  if (errorCode === "access_denied") {
+    host.githubFlows.delete(flow.id);
+    return { status: "denied" };
+  }
+  if (errorCode.length > 0) return { status: "error" };
+  const accessToken = typeof parsed.access_token === "string" ? parsed.access_token : "";
+  if (accessToken.length === 0) return { status: "error" };
+  const tokens: StoredTokenSet = { access_token: accessToken };
+  if (typeof parsed.token_type === "string") tokens.token_type = parsed.token_type;
+  if (typeof parsed.refresh_token === "string") tokens.refresh_token = parsed.refresh_token;
+  if (typeof parsed.scope === "string") tokens.scope = parsed.scope;
+  if (typeof parsed.expires_in === "number") {
+    tokens.expires_in = parsed.expires_in;
+    tokens.expires_at = Date.now() + parsed.expires_in * 1000;
+  }
+  const existing = findConnection(host, GITHUB_CONNECTION_ID);
+  if (existing !== null) {
+    try {
+      await host.multipass.disconnect(existing);
+    } catch {
+      // Best effort: reconnect with the fresh token either way.
+    }
+    host.metadata.delete(existing);
+  }
+  await host.vault.setTokens(GITHUB_CONNECTION_ID, tokens);
+  host.githubFlows.delete(flow.id);
+  return { status: "success" };
 }
 
 export interface RepositorySummary {
@@ -95,7 +249,7 @@ export async function ensureGithubConnection(host: BlogHost): Promise<GithubConn
   }
 }
 
-function publicGithubError(error: unknown): string {
+export function publicGithubError(error: unknown): string {
   return "GitHub is unavailable right now. Try again in a moment.";
 }
 
@@ -139,13 +293,9 @@ export async function loadGithubRepositories(host: BlogHost, connectionId: strin
 }
 
 export async function loadGithubHomeState(host: BlogHost): Promise<GithubHomeState> {
-  if (!isGithubConfigured(host.env)) {
-    return { configured: false, connected: false, repositories: [] };
-  }
   const connection = await ensureGithubConnection(host);
   if (!connection.connected || connection.connectionId === null) {
     return {
-      configured: true,
       connected: false,
       repositories: [],
       ...(connection.error !== undefined ? { error: connection.error } : {}),
@@ -153,11 +303,11 @@ export async function loadGithubHomeState(host: BlogHost): Promise<GithubHomeSta
   }
   try {
     const repositories = await loadGithubRepositories(host, connection.connectionId);
-    return { configured: true, connected: true, repositories };
+    return { connected: true, repositories };
   } catch (error) {
     if (isGithubAuthFailure(error)) {
       await clearGithubSession(host, connection.connectionId);
     }
-    return { configured: true, connected: false, repositories: [], error: publicGithubError(error) };
+    return { connected: false, repositories: [], error: publicGithubError(error) };
   }
 }

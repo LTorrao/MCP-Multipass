@@ -4,7 +4,7 @@ import type { TokenVault } from "../../../packages/token-vault/src/index.ts";
 import { escapeHtml, renderMarkdown } from "./markdown.ts";
 import { hasExplicitLocalMcpUrl, isLocalServersEnabled, resolveLocalMcpUrl } from "./local-mcp.ts";
 import type { HuggingFaceHomeState } from "./huggingface.ts";
-import type { RepositorySummary } from "./github.ts";
+import type { RepositorySummary, GithubDeviceFlowState } from "./github.ts";
 import type { BlueskyTrendSummary } from "./bluesky.ts";
 import type { StackOverflowPostSummary } from "./stackoverflow.ts";
 import type { NotionProjectSummary } from "./notion.ts";
@@ -66,6 +66,7 @@ export interface BlogHost {
   metadata: Map<string, { id: string; label: string; connectedAt: number }>;
   vault: TokenVault;
   multipass: Multipass;
+  githubFlows: Map<string, GithubDeviceFlowState>;
   _connect(
     body: Record<string, unknown>,
     overrides?: { label?: string; callbackUrl?: string },
@@ -73,7 +74,6 @@ export interface BlogHost {
 }
 
 export interface GithubHomeState {
-  configured: boolean;
   connected: boolean;
   repositories: RepositorySummary[];
   error?: string;
@@ -405,8 +405,10 @@ function layout(
   body: string,
   includeAppScript = false,
   mainClass = "blog-main",
+  headExtra = "",
 ): string {
   const script = includeAppScript ? `\n    <script type="module" src="/app.js"></script>` : "";
+  const extraHead = headExtra.length > 0 ? `\n    ${headExtra}` : "";
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -414,7 +416,7 @@ function layout(
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>${escapeHtml(title)} — MCP Multipass Blog</title>
     <link rel="stylesheet" href="/styles.css" />
-    <link rel="icon" href="/icon.png" type="image/png" />
+    <link rel="icon" href="/icon.png" type="image/png" />${extraHead}
   </head>
   <body class="blog-body">
     <header class="site-header">
@@ -493,12 +495,6 @@ export function renderGithubHomeSection(github: GithubHomeState): string {
           })
           .join("")}
         </ul>`;
-  if (!github.configured) {
-    return `<section class="github-section" id="github-section" aria-label="GitHub repositories">
-        <h2>Your 10 most recent GitHub projects</h2>
-        <p class="hint">GitHub sign-in is not configured on this server (set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET).</p>
-      </section>`;
-  }
   if (!github.connected) {
     const error = github.error
       ? `\n        <p class="notice">GitHub repositories are unavailable (${escapeHtml(github.error)}).</p>`
@@ -742,6 +738,37 @@ export function renderFeedbackPage(options: {
         </form>
       </section>`;
   return layout("Feedback", body);
+}
+
+export function renderGithubDevicePage(options: {
+  userCode: string;
+  verificationUri: string;
+  intervalSeconds: number;
+}): string {
+  const body = `      <section class="post github-device">
+        <h1>Sign in with GitHub</h1>
+        <p>Open <a href="${escapeHtml(options.verificationUri)}" target="_blank" rel="noopener noreferrer">${escapeHtml(options.verificationUri)}</a> and enter this code:</p>
+        <p class="github-device-code"><strong>${escapeHtml(options.userCode)}</strong></p>
+        <p class="hint">This page refreshes automatically every ${options.intervalSeconds} seconds while waiting for GitHub approval.</p>
+        <p><a href="/">&larr; Back to the blog</a></p>
+      </section>`;
+  return layout(
+    "Sign in with GitHub",
+    body,
+    false,
+    "blog-main",
+    `<meta http-equiv="refresh" content="${options.intervalSeconds}" />`,
+  );
+}
+
+export function renderGithubDeviceErrorPage(title: string, message: string): string {
+  const body = `      <section class="post github-device">
+        <h1>${escapeHtml(title)}</h1>
+        <p>${escapeHtml(message)}</p>
+        <p><a href="/github/signin">Try signing in again</a></p>
+        <p><a href="/">&larr; Back to the blog</a></p>
+      </section>`;
+  return layout(title, body);
 }
 
 export function renderErrorPage(status: number, message: string): string {

@@ -41,9 +41,6 @@ jobs:
           cd ../standalone-web-sample && npm ci
 
       - name: Build standalone macOS web sample
-        env:
-          GITHUB_CLIENT_ID: ${{ secrets.WEB_SAMPLE_GITHUB_CLIENT_ID }}
-          GITHUB_CLIENT_SECRET: ${{ secrets.WEB_SAMPLE_GITHUB_CLIENT_SECRET }}
         run: node scripts/standalone-web-sample/build.mjs
 
       - name: Smoke test

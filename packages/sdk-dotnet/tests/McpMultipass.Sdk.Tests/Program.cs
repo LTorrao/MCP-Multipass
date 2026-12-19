@@ -717,6 +717,7 @@ internal static class Program
             ("OAuth discovery, PKCE, vault, refresh, and SSE tools/call", TestOAuthMcpAsync),
             ("Clear errors for unavailable metadata and unsupported registration", TestErrorsAsync),
             ("Dynamic client registration and authorization flow", TestDynamicRegistrationAsync),
+            ("Device authorization grant request and polling", TestDeviceFlowAsync),
         };
 
         var passed = 0;
@@ -1324,5 +1325,114 @@ internal static class Program
         }).GetTokensAsync(connectionId);
         Check.Equal("dynamic-access-2", refreshed?.AccessToken, "Dynamic refresh updated access token");
         Check.Equal("dynamic-refresh-2", refreshed?.RefreshToken, "Dynamic refresh rotated refresh token");
+    }
+
+    private static async Task TestDeviceFlowAsync()
+    {
+        var tokenAttempts = 0;
+        var deviceRequests = new List<Dictionary<string, string>>();
+        var tokenRequests = new List<Dictionary<string, string>>();
+        await using var server = new MiniHttpServer(request =>
+        {
+            if (request.Method == "POST" && request.Path == "/device/code")
+            {
+                deviceRequests.Add(TestEnvironment.ParseQuery(new Uri($"http://127.0.0.1/?{request.Body}")));
+                var payload = new JsonObject
+                {
+                    ["device_code"] = "device-code-123",
+                    ["user_code"] = "WDJB-MJHT",
+                    ["verification_uri"] = "http://127.0.0.1/device",
+                    ["expires_in"] = 900,
+                    ["interval"] = 0,
+                };
+                return new MiniHttpServer.Response(
+                    200,
+                    new Dictionary<string, string> { ["Content-Type"] = "application/json" },
+                    payload.ToJsonString());
+            }
+            if (request.Method == "POST" && request.Path == "/token")
+            {
+                tokenRequests.Add(TestEnvironment.ParseQuery(new Uri($"http://127.0.0.1/?{request.Body}")));
+                tokenAttempts++;
+                if (tokenAttempts == 1)
+                {
+                    return new MiniHttpServer.Response(
+                        400,
+                        new Dictionary<string, string> { ["Content-Type"] = "application/json" },
+                        JsonSerializer.Serialize(new { error = "authorization_pending" }));
+                }
+                if (tokenAttempts == 2)
+                {
+                    return new MiniHttpServer.Response(
+                        400,
+                        new Dictionary<string, string> { ["Content-Type"] = "application/json" },
+                        JsonSerializer.Serialize(new { error = "slow_down" }));
+                }
+                var payload = new JsonObject
+                {
+                    ["access_token"] = "gho_device_token",
+                    ["scope"] = "repo",
+                    ["token_type"] = "bearer",
+                };
+                return new MiniHttpServer.Response(
+                    200,
+                    new Dictionary<string, string> { ["Content-Type"] = "application/json" },
+                    payload.ToJsonString());
+            }
+            return new MiniHttpServer.Response(
+                404,
+                new Dictionary<string, string>(),
+                JsonSerializer.Serialize(new { error = "not_found" }));
+        });
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        var deviceCode = await OAuth.RequestDeviceCodeAsync(new DeviceCodeRequestParams
+        {
+            DeviceAuthorizationEndpoint = $"{server.BaseUrl}/device/code",
+            ClientId = "device-client",
+            Scope = "repo read:user offline_access",
+        }, http);
+        Check.Equal("device-code-123", deviceCode.DeviceCode, "Device code response device_code");
+        Check.Equal("WDJB-MJHT", deviceCode.UserCode, "Device code response user_code");
+        Check.Equal("http://127.0.0.1/device", deviceCode.VerificationUri, "Device code response verification_uri");
+        Check.Equal(0d, deviceCode.IntervalSeconds, "Device code response interval");
+        Check.Equal("device-client", deviceRequests[0].GetValueOrDefault("client_id"), "Device request client_id");
+        Check.Equal("repo read:user offline_access", deviceRequests[0].GetValueOrDefault("scope"), "Device request scope");
+        Check.True(!deviceRequests[0].ContainsKey("client_secret"), "Device request sends no client secret");
+
+        var tokens = await OAuth.PollDeviceTokenAsync(new DeviceTokenPollParams
+        {
+            TokenEndpoint = $"{server.BaseUrl}/token",
+            ClientId = "device-client",
+            DeviceCode = "device-code-123",
+            IntervalSeconds = 0,
+            Timeout = TimeSpan.FromSeconds(10),
+        }, http);
+        Check.Equal("gho_device_token", tokens.AccessToken, "Polled access token");
+        Check.Equal(3, tokenAttempts, "Poll retried through authorization_pending and slow_down");
+        Check.Equal("urn:ietf:params:oauth:grant-type:device_code", tokenRequests[0].GetValueOrDefault("grant_type"), "Device token grant_type");
+        Check.Equal("device-code-123", tokenRequests[0].GetValueOrDefault("device_code"), "Device token device_code");
+        Check.Equal("device-client", tokenRequests[0].GetValueOrDefault("client_id"), "Device token client_id");
+        Check.True(!tokenRequests[0].ContainsKey("client_secret"), "Device token poll sends no client secret");
+
+        var deniedAttempts = 0;
+        await using var deniedServer = new MiniHttpServer(request =>
+        {
+            deniedAttempts++;
+            return new MiniHttpServer.Response(
+                400,
+                new Dictionary<string, string> { ["Content-Type"] = "application/json" },
+                JsonSerializer.Serialize(new { error = "access_denied" }));
+        });
+        await Check.ThrowsAsync<OAuthException>(
+            () => OAuth.PollDeviceTokenAsync(new DeviceTokenPollParams
+            {
+                TokenEndpoint = $"{deniedServer.BaseUrl}/token",
+                ClientId = "device-client",
+                DeviceCode = "denied-device-code",
+                IntervalSeconds = 0,
+                Timeout = TimeSpan.FromSeconds(5),
+            }, http),
+            "access_denied");
+        Check.Equal(1, deniedAttempts, "access_denied stops polling");
     }
 }

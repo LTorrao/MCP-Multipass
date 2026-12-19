@@ -39,6 +39,32 @@ public sealed class RefreshTokenParams
     public string? Scope { get; set; }
 }
 
+public sealed class DeviceCodeRequestParams
+{
+    public string DeviceAuthorizationEndpoint { get; set; } = "";
+    public string ClientId { get; set; } = "";
+    public string? Scope { get; set; }
+}
+
+public sealed class DeviceCodeResponse
+{
+    public string DeviceCode { get; set; } = "";
+    public string UserCode { get; set; } = "";
+    public string VerificationUri { get; set; } = "";
+    public string? VerificationUriComplete { get; set; }
+    public double? ExpiresInSeconds { get; set; }
+    public double IntervalSeconds { get; set; } = 5;
+}
+
+public sealed class DeviceTokenPollParams
+{
+    public string TokenEndpoint { get; set; } = "";
+    public string ClientId { get; set; } = "";
+    public string DeviceCode { get; set; } = "";
+    public double IntervalSeconds { get; set; } = 5;
+    public TimeSpan? Timeout { get; set; }
+}
+
 public sealed class DynamicClientRegistrationParams
 {
     public string RegistrationEndpoint { get; set; } = "";
@@ -296,6 +322,181 @@ public static class OAuth
         request.Headers.Accept.ParseAdd("application/json");
         using var response = await httpClient.SendAsync(request, timeout.Token).ConfigureAwait(false);
         return await ParseTokenResponseAsync(response, timeout.Token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// RFC 8628 device authorization request. No client secret is involved; the
+    /// authorization server endpoints are supplied by the caller.
+    /// </summary>
+    public static async Task<DeviceCodeResponse> RequestDeviceCodeAsync(
+        DeviceCodeRequestParams parameters,
+        HttpClient httpClient,
+        CancellationToken cancellationToken = default)
+    {
+        var form = new List<KeyValuePair<string, string>>
+        {
+            new("client_id", parameters.ClientId),
+        };
+        if (!string.IsNullOrEmpty(parameters.Scope))
+        {
+            form.Add(new("scope", parameters.Scope));
+        }
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        using var request = new HttpRequestMessage(HttpMethod.Post, parameters.DeviceAuthorizationEndpoint)
+        {
+            Content = new FormUrlEncodedContent(form),
+        };
+        request.Headers.Accept.ParseAdd("application/json");
+        using var response = await httpClient.SendAsync(request, timeout.Token).ConfigureAwait(false);
+        var status = (int)response.StatusCode;
+        var text = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(text.Length > 0 ? text : "{}");
+        }
+        catch (JsonException)
+        {
+            throw new OAuthException(
+                $"Device authorization endpoint returned non-JSON response (HTTP {status})",
+                "invalid_device_response",
+                status);
+        }
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !response.IsSuccessStatusCode)
+            {
+                var errorCode = root.ValueKind == JsonValueKind.Object &&
+                    root.TryGetProperty("error", out var errorElement) &&
+                    errorElement.ValueKind == JsonValueKind.String
+                        ? errorElement.GetString()!
+                        : "device_request_failed";
+                throw new OAuthException($"Device authorization request failed: {errorCode}", errorCode, status);
+            }
+            string ReadString(string name)
+            {
+                if (root.TryGetProperty(name, out var element) && element.ValueKind == JsonValueKind.String)
+                {
+                    return element.GetString() ?? "";
+                }
+                return "";
+            }
+            var deviceCode = ReadString("device_code");
+            var userCode = ReadString("user_code");
+            var verificationUri = ReadString("verification_uri");
+            if (string.IsNullOrEmpty(deviceCode) || string.IsNullOrEmpty(userCode) || string.IsNullOrEmpty(verificationUri))
+            {
+                throw new OAuthException(
+                    "Device authorization response is missing device_code, user_code or verification_uri",
+                    "invalid_device_response",
+                    status);
+            }
+            var result = new DeviceCodeResponse
+            {
+                DeviceCode = deviceCode,
+                UserCode = userCode,
+                VerificationUri = verificationUri,
+                VerificationUriComplete = string.IsNullOrEmpty(ReadString("verification_uri_complete"))
+                    ? null
+                    : ReadString("verification_uri_complete"),
+            };
+            if (root.TryGetProperty("expires_in", out var expiresInElement) &&
+                expiresInElement.TryGetInt64(out var expiresIn))
+            {
+                result.ExpiresInSeconds = expiresIn;
+            }
+            if (root.TryGetProperty("interval", out var intervalElement) &&
+                intervalElement.TryGetInt64(out var interval) && interval >= 0)
+            {
+                result.IntervalSeconds = interval;
+            }
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// RFC 8628 device access-token polling. Retries through authorization_pending
+    /// and slow_down responses until the user approves, denies, or the timeout fires.
+    /// No client secret is involved.
+    /// </summary>
+    public static async Task<TokenSet> PollDeviceTokenAsync(
+        DeviceTokenPollParams parameters,
+        HttpClient httpClient,
+        CancellationToken cancellationToken = default)
+    {
+        var interval = TimeSpan.FromSeconds(Math.Max(0, parameters.IntervalSeconds));
+        var timeout = parameters.Timeout ?? TimeSpan.FromMinutes(10);
+        var deadline = DateTimeOffset.UtcNow + timeout;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (DateTimeOffset.UtcNow >= deadline)
+            {
+                throw new OAuthException("Timed out waiting for device authorization", "device_timeout");
+            }
+            var form = new List<KeyValuePair<string, string>>
+            {
+                new("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+                new("device_code", parameters.DeviceCode),
+                new("client_id", parameters.ClientId),
+            };
+            using var request = new HttpRequestMessage(HttpMethod.Post, parameters.TokenEndpoint)
+            {
+                Content = new FormUrlEncodedContent(form),
+            };
+            request.Headers.Accept.ParseAdd("application/json");
+            using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            var status = (int)response.StatusCode;
+            var text = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            string? errorCode = null;
+            if (!response.IsSuccessStatusCode)
+            {
+                try
+                {
+                    using var errorDocument = JsonDocument.Parse(text.Length > 0 ? text : "{}");
+                    if (errorDocument.RootElement.TryGetProperty("error", out var errorElement) &&
+                        errorElement.ValueKind == JsonValueKind.String)
+                    {
+                        errorCode = errorElement.GetString();
+                    }
+                }
+                catch (JsonException)
+                {
+                    // Fall through to a failed token request below.
+                }
+            }
+            if (errorCode == "authorization_pending")
+            {
+                await Task.Delay(interval, cancellationToken).ConfigureAwait(false);
+                continue;
+            }
+            if (errorCode == "slow_down")
+            {
+                interval = TimeSpan.FromSeconds(interval.TotalSeconds + 5);
+                await Task.Delay(interval, cancellationToken).ConfigureAwait(false);
+                continue;
+            }
+            if (errorCode is not null)
+            {
+                throw new OAuthException($"Device authorization failed: {errorCode}", errorCode, status);
+            }
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new OAuthException(
+                    $"Device token endpoint returned HTTP {status}",
+                    "token_request_failed",
+                    status);
+            }
+            // Successful response: reuse the shared token-response parser by replaying
+            // the payload through a synthetic response.
+            using var replay = new HttpResponseMessage(response.StatusCode)
+            {
+                Content = new StringContent(text, Encoding.UTF8, "application/json"),
+            };
+            return await ParseTokenResponseAsync(replay, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     public static async Task<DynamicClientRegistrationResult> RegisterDynamicClientAsync(

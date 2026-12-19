@@ -50,6 +50,10 @@ No Node.js, .NET SDK, Unreal Engine, or environment variables are needed. From t
 
 The all-in-one bundle also contains `Start-WebSample.bat`, `Start-WpfRepos.bat`, and `Start-UnrealSample.bat` to launch one sample at a time. The web and WPF packages and the all-in-one bundle include a `README.txt`. Build scripts live under `scripts/standalone-web-sample/`, `scripts/standalone-wpf-sample/`, `scripts/standalone-windows-samples/`, and `scripts/standalone-mcp-server/`.
 
+### macOS one-click download (web sample)
+
+The TypeScript web sample is also packaged for macOS (`MCP-Multipass-WebSample-macOS-arm64.zip` and `-x64.zip`) by the `macOS web sample` GitHub Actions workflow (`.github/workflows/macos-web-sample.yml`, run via **Actions → macOS web sample → Run workflow**; optionally pass a release tag to attach the zips). Extract the zip for your Mac's architecture and double-click `WebSample.command`; no Node.js is needed. The WPF desktop app and the Unreal game remain Windows-only.
+
 ### TypeScript web sample — proves all six criteria
 
 ```bash

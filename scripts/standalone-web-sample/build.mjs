@@ -23,7 +23,13 @@ const publicRoot = resolve(repoRoot, "examples", "web-sample", "public");
 const mcpServerBuildScript = resolve(repoRoot, "scripts", "standalone-mcp-server", "build.mjs");
 const buildDir = resolve(scriptDir, "build");
 const stageDir = resolve(repoRoot, "dist", "web-sample");
-const zipPath = resolve(repoRoot, "dist", "MCP-Multipass-WebSample-Win64.zip");
+const isWindows = process.platform === "win32";
+const isMac = process.platform === "darwin";
+const exeName = isWindows ? "WebSample.exe" : "WebSample";
+const serverName = isWindows ? "mcp-server.exe" : "mcp-server";
+const zipPath = isWindows
+  ? resolve(repoRoot, "dist", "MCP-Multipass-WebSample-Win64.zip")
+  : resolve(repoRoot, "dist", `MCP-Multipass-WebSample-macOS-${process.arch}.zip`);
 
 const SEA_FUSE = "NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2";
 
@@ -37,7 +43,7 @@ function parseOutPath(argv) {
       return resolve(arg.slice("--out=".length));
     }
   }
-  return resolve(scriptDir, "dist", "WebSample.exe");
+  return resolve(scriptDir, "dist", exeName);
 }
 
 function run(command, args, options = {}) {
@@ -84,10 +90,10 @@ function embedPublicAssetsPlugin(assets) {
   };
 }
 
-const README_TEXT = `MCP Multipass — TypeScript web sample (Win64)
+const README_TEXT = `MCP Multipass — TypeScript web sample (${isWindows ? "Win64" : "macOS"})
 ================================================
 
-Double-click WebSample.exe. It starts the blog locally and opens your browser.
+Double-click ${isWindows ? "WebSample.exe" : "WebSample.command"}. It starts the blog locally and opens your browser.
 
 - No Node.js, npm, or environment variables are required.
 - The site is served at http://127.0.0.1:8800 (if that port is busy, the next free port is used).
@@ -105,8 +111,8 @@ async function main() {
   const bundlePath = join(buildDir, "server.cjs");
   const seaConfigPath = join(buildDir, "sea-config.json");
   const seaBlobPath = join(buildDir, "sea-prep.blob");
-  const exePath = join(buildDir, "WebSample.exe");
-  const bundledMcpServerPath = join(stageDir, "McpServer", "mcp-server.exe");
+  const exePath = join(buildDir, exeName);
+  const bundledMcpServerPath = join(stageDir, "McpServer", serverName);
 
   await rm(buildDir, { recursive: true, force: true });
   await rm(stageDir, { recursive: true, force: true });
@@ -143,27 +149,43 @@ async function main() {
 
   run(process.execPath, ["--experimental-sea-config", seaConfigPath], { cwd: scriptDir });
   await copyFile(process.execPath, exePath);
+  if (isMac) {
+    run("codesign", ["--remove-signature", exePath], { cwd: scriptDir });
+  }
 
   const postjectCli = resolve(scriptDir, "node_modules", "postject", "dist", "cli.js");
-  run(
-    process.execPath,
-    [postjectCli, exePath, "NODE_SEA_BLOB", seaBlobPath, "--sentinel-fuse", SEA_FUSE, "--overwrite"],
-    { cwd: scriptDir },
-  );
+  const postjectArgs = [postjectCli, exePath, "NODE_SEA_BLOB", seaBlobPath, "--sentinel-fuse", SEA_FUSE, "--overwrite"];
+  if (isMac) {
+    postjectArgs.push("--macho-segment-name", "NODE_SEA");
+  }
+  run(process.execPath, postjectArgs, { cwd: scriptDir });
+  if (isMac) {
+    run("codesign", ["--sign", "-", exePath], { cwd: scriptDir });
+  }
 
   console.log("Building bundled local MCP server...");
   run(process.execPath, [mcpServerBuildScript, "--out", bundledMcpServerPath], { cwd: dirname(mcpServerBuildScript) });
 
-  await copyFile(exePath, join(stageDir, "WebSample.exe"));
+  await copyFile(exePath, join(stageDir, exeName));
   await copyFile(exePath, outPath);
+  if (isMac) {
+    run("chmod", ["+x", join(stageDir, exeName), outPath], { cwd: scriptDir });
+    const commandPath = join(stageDir, "WebSample.command");
+    await writeFile(commandPath, "#!/bin/bash\ncd \"$(dirname \"$0\")\"\nexec ./WebSample \"$@\"\n", "utf8");
+    run("chmod", ["+x", commandPath], { cwd: scriptDir });
+  }
   await writeFile(join(stageDir, "README.txt"), README_TEXT, "utf8");
 
   await rm(zipPath, { force: true });
-  run("powershell.exe", [
-    "-NoProfile",
-    "-Command",
-    `Compress-Archive -Path '${stageDir}\\*' -DestinationPath '${zipPath}' -Force`,
-  ]);
+  if (isWindows) {
+    run("powershell.exe", [
+      "-NoProfile",
+      "-Command",
+      `Compress-Archive -Path '${stageDir}\\*' -DestinationPath '${zipPath}' -Force`,
+    ]);
+  } else {
+    run("zip", ["-r", "-y", zipPath, "."], { cwd: stageDir });
+  }
 
   const relativeOut = relative(repoRoot, outPath).split(sep).join("/");
   console.log(`Built standalone web sample: ${relativeOut}`);

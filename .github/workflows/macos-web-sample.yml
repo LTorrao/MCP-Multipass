@@ -1,0 +1,51 @@
+name: macOS web sample
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to upload the macOS zip assets to (optional)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos-web-sample:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-13
+          - runner: macos-14
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install build dependencies
+        run: |
+          cd scripts/standalone-mcp-server && npm ci
+          cd ../standalone-web-sample && npm ci
+
+      - name: Build standalone macOS web sample
+        run: node scripts/standalone-web-sample/build.mjs
+
+      - name: Smoke test
+        run: node scripts/standalone-web-sample/smoke.mjs dist/web-sample/WebSample
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-sample-macos-${{ matrix.runner }}
+          path: dist/MCP-Multipass-WebSample-macOS-*.zip
+
+      - name: Attach to release
+        if: ${{ inputs.release_tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ inputs.release_tag }}" dist/MCP-Multipass-WebSample-macOS-*.zip --clobber

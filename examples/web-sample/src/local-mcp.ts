@@ -89,16 +89,18 @@ export function killChild(child: ChildProcess): Promise<void> {
 
 /**
  * Inside the standalone packaged executable (Node SEA) the bundled local MCP
- * server is a sibling `McpServer/mcp-server.exe`; in the normal Node workflow
- * it is the TypeScript source run by the same node binary.
+ * server is a sibling `McpServer/mcp-server.exe` (Windows) or
+ * `McpServer/mcp-server` (macOS); in the normal Node workflow it is the
+ * TypeScript source run by the same node binary.
  */
 function resolveLocalServerLaunch(): { command: string; args: string[] } {
   if (isSea()) {
     const exeDir = dirname(process.execPath);
-    const candidates = [
-      join(exeDir, "McpServer", "mcp-server.exe"),
-      join(exeDir, "..", "McpServer", "mcp-server.exe"),
-    ];
+    const serverNames = process.platform === "win32" ? ["mcp-server.exe"] : ["mcp-server", "mcp-server.exe"];
+    const candidates = serverNames.flatMap((name) => [
+      join(exeDir, "McpServer", name),
+      join(exeDir, "..", "McpServer", name),
+    ]);
     for (const candidate of candidates) {
       if (existsSync(candidate)) {
         return { command: candidate, args: [] };

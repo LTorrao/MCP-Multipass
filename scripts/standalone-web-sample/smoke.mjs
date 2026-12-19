@@ -19,8 +19,9 @@ import { fileURLToPath } from "node:url";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(scriptDir, "..", "..");
+const exeName = process.platform === "win32" ? "WebSample.exe" : "WebSample";
 const exePath = resolve(
-  process.argv[2] ?? process.env.WEB_SAMPLE_EXE ?? resolve(repoRoot, "dist", "web-sample", "WebSample.exe"),
+  process.argv[2] ?? process.env.WEB_SAMPLE_EXE ?? resolve(repoRoot, "dist", "web-sample", exeName),
 );
 const port = Number(process.env.SMOKE_PORT ?? "8792");
 const mcpPort = Number(process.env.SMOKE_MCP_PORT ?? "8793");
@@ -134,7 +135,11 @@ async function main() {
     );
     const paperCount = (homeHtml.match(/class="paper-item"/g) ?? []).length;
     const unavailable = /Top papers are unavailable/.test(homeHtml);
-    assert(paperCount > 0 || unavailable, "Home page should render papers or an unavailable notice");
+    const emptyPapers = /No papers returned right now/.test(homeHtml);
+    assert(
+      paperCount > 0 || unavailable || emptyPapers,
+      "Home page should render papers, an empty notice, or an unavailable notice",
+    );
 
     const profiles = await (await fetch(`${baseUrl}/api/profiles`)).json();
     const ids = (profiles.profiles ?? []).map((profile) => profile.id).join(",");

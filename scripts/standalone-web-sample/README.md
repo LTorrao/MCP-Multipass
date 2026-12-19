@@ -1,6 +1,10 @@
-# Standalone web sample (Windows package)
+# Standalone web sample (Windows and macOS packages)
 
-Builds the self-contained Windows package of the TypeScript web sample (`examples/web-sample/`): a double-clickable `WebSample.exe` plus the bundled local MCP server (`McpServer/mcp-server.exe`), zipped as `dist/MCP-Multipass-WebSample-Win64.zip`. Judges need no Node.js, npm, terminal, or environment variables.
+Builds the self-contained package of the TypeScript web sample (`examples/web-sample/`): a double-clickable `WebSample.exe` (Windows) or `WebSample.command` + `WebSample` (macOS) plus the bundled local MCP server (`McpServer/mcp-server.exe` or `McpServer/mcp-server`). Windows output is `dist/MCP-Multipass-WebSample-Win64.zip`; macOS output is `dist/MCP-Multipass-WebSample-macOS-<arch>.zip`. Judges need no Node.js, npm, terminal, or environment variables.
+
+## macOS build
+
+Run the build on macOS (or via the `macOS web sample` GitHub Actions workflow, `.github/workflows/macos-web-sample.yml`). On macOS the build removes the copied Node binary's signature with `codesign --remove-signature`, injects the SEA blob with postject's `--macho-segment-name NODE_SEA`, ad-hoc signs the result with `codesign --sign -`, and zips with `zip -r -y` so executable permissions survive extraction. The staged package includes `WebSample.command`, which runs `./WebSample` when double-clicked.
 
 ## Build
 

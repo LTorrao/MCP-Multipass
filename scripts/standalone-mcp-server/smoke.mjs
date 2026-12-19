@@ -10,7 +10,8 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
-const exePath = resolve(process.argv[2] ?? process.env.MCP_SERVER_EXE ?? resolve(scriptDir, "dist", "mcp-server.exe"));
+const exeName = process.platform === "win32" ? "mcp-server.exe" : "mcp-server";
+const exePath = resolve(process.argv[2] ?? process.env.MCP_SERVER_EXE ?? resolve(scriptDir, "dist", exeName));
 const port = Number(process.env.SMOKE_PORT ?? "8791");
 const baseUrlIpv4 = `http://127.0.0.1:${port}`;
 

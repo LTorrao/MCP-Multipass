@@ -6,6 +6,10 @@ A conventional blog website plus a tiny zero-dependency Node HTTP server (Node 2
 
 For a zero-setup demo, download `MCP-Multipass-WebSample-Win64.zip` from the GitHub Releases page (see the root `README.md` for the current release link), extract it, and double-click `WebSample.exe`. It serves the site on `http://127.0.0.1:8800` (next free port if busy), opens the browser automatically, and starts **no local MCP server**: the home page loads the top 3 Hugging Face papers over MCP from the hosted Hugging Face MCP server, and you can connect GitHub, Bluesky, Stack Overflow, Notion, or any MCP server by URL. The home page also has a "Your recent Notion projects" box (sign in / sign out, your 10 most recent projects). No Node.js, npm, terminal, or environment variables are needed. To opt into the bundled local example servers (`McpServer/mcp-server.exe` for the offline blog feed, Gmail, Mastodon), set `WEB_SAMPLE_START_LOCAL_SERVERS=1` in the environment before launching. Pass `--no-open` to skip opening the browser. Build instructions: `scripts/standalone-web-sample/README.md`.
 
+## Run the packaged build (macOS, no Node.js)
+
+The `macOS web sample` GitHub Actions workflow builds `MCP-Multipass-WebSample-macOS-arm64.zip` and `-x64.zip` (see `.github/workflows/macos-web-sample.yml`). Extract the zip for your Mac's architecture and double-click `WebSample.command` (or run `./WebSample` in Terminal). It behaves like the Windows package: serves on `http://127.0.0.1:8800`, opens the browser, starts no local MCP server by default, and accepts the same environment variables and `--no-open`.
+
 ## Run locally
 
 From the repository root (Node 24, no npm install required), one command:

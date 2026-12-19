@@ -19,6 +19,8 @@ const sampleFilesRoot = resolve(repoRoot, "examples", "custom-mcp-server", "samp
 const buildDir = resolve(scriptDir, "build");
 
 const SEA_FUSE = "NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2";
+const isMac = process.platform === "darwin";
+const exeName = process.platform === "win32" ? "mcp-server.exe" : "mcp-server";
 
 function parseOutPath(argv) {
   for (let index = 0; index < argv.length; index += 1) {
@@ -30,7 +32,7 @@ function parseOutPath(argv) {
       return resolve(arg.slice("--out=".length));
     }
   }
-  return resolve(scriptDir, "dist", "mcp-server.exe");
+  return resolve(scriptDir, "dist", exeName);
 }
 
 function run(command, args, options = {}) {
@@ -116,7 +118,7 @@ async function main() {
   const bundlePath = join(buildDir, "server.cjs");
   const seaConfigPath = join(buildDir, "sea-config.json");
   const seaBlobPath = join(buildDir, "sea-prep.blob");
-  const exePath = join(buildDir, "mcp-server.exe");
+  const exePath = join(buildDir, exeName);
 
   await rm(buildDir, { recursive: true, force: true });
   await mkdir(buildDir, { recursive: true });
@@ -151,23 +153,32 @@ async function main() {
 
   run(process.execPath, ["--experimental-sea-config", seaConfigPath], { cwd: scriptDir });
   await copyFile(process.execPath, exePath);
+  if (isMac) {
+    run("codesign", ["--remove-signature", exePath], { cwd: scriptDir });
+  }
 
   const postjectCli = resolve(scriptDir, "node_modules", "postject", "dist", "cli.js");
-  run(
-    process.execPath,
-    [
-      postjectCli,
-      exePath,
-      "NODE_SEA_BLOB",
-      seaBlobPath,
-      "--sentinel-fuse",
-      SEA_FUSE,
-      "--overwrite",
-    ],
-    { cwd: scriptDir },
-  );
+  const postjectArgs = [
+    postjectCli,
+    exePath,
+    "NODE_SEA_BLOB",
+    seaBlobPath,
+    "--sentinel-fuse",
+    SEA_FUSE,
+    "--overwrite",
+  ];
+  if (isMac) {
+    postjectArgs.push("--macho-segment-name", "NODE_SEA");
+  }
+  run(process.execPath, postjectArgs, { cwd: scriptDir });
+  if (isMac) {
+    run("codesign", ["--sign", "-", exePath], { cwd: scriptDir });
+  }
 
   await copyFile(exePath, outPath);
+  if (isMac) {
+    run("chmod", ["+x", outPath], { cwd: scriptDir });
+  }
   const relativeOut = relative(repoRoot, outPath).split(sep).join("/");
   console.log(`Built standalone MCP server: ${relativeOut}`);
 }

@@ -11,6 +11,7 @@ Config/DefaultEngine.ini
 Config/DefaultGame.ini
 Config/DefaultInput.ini                 # legacy movement/look bindings for the showcase pawn
 Content/Characters/Mannequins/          # Unreal mannequin mesh, materials, textures, ABP_Unarmed, anims
+Tools/                                  # Quinn judge outfit asset pipeline (export, recolor, import, verify)
 Source/
   UnrealSample.Target.cs
   UnrealSampleEditor.Target.cs
@@ -139,7 +140,7 @@ For the packaged build, only the public client ID needs to be present in `Config
    - `R` - refresh the feed (`posts_list` or the discovered repository listing tool)
    - `Space` (or `G`) - press the GitHub sign-in/sign-out button (toggles sign in / sign out in Repositories mode; Space also jumps the character)
 
-The scene behind the HUD is generated in C++ at begin play (no editor-time map changes): the player pawn is the real Unreal mannequin (`SKM_Manny_Simple` with the `ABP_Unarmed` idle/walk/run animation blueprint, cooked from `Content/Characters/Mannequins/`), and `AMcpShowcaseEnvironment` builds a large floor, directional + point lights, and one pushable physics box per feed entry arranged in a walkable grid, each with the entry's name as floating text attached above it (repository names in Repositories mode, post titles in Posts mode); the character collides with the boxes and pushes them, and each label moves with its box. In Repositories mode the GitHub repository search asks for up to 100 repositories per page. The feed list stays inside the HUD window and scrolls with `PageUp`/`PageDown` to keep the selected entry visible. The environment rebuilds the grid whenever the feed updates (after connect/device-flow authorization and after `R` refresh), shows only the floor and lights when the feed is empty, and caps the grid at the first 100 entries with a log note. The `Main` map stays the persistent level. Movement uses legacy axis/action bindings in `Config/DefaultInput.ini` on keys that do not overlap the HUD keys; the HUD still polls its keys from the player controller, so it needs no input assets or UMG widgets (UMG via C++ was judged disproportionate for a demo feed). Mouse capture is game-only so mouse-look works and HUD key polling continues to receive key state.
+The scene behind the HUD is generated in C++ at begin play (no editor-time map changes): the player pawn is the real Unreal Quinn mannequin (`SKM_Quinn_Simple` with the `ABP_Unarmed` idle/walk/run animation blueprint, cooked from `Content/Characters/Mannequins/`) wearing the judge outfit material instances (`MI_Quinn_Judge_01` / `MI_Quinn_Judge_02`: orange hair, white t-shirt, grey trousers and white/grey trainers), and `AMcpShowcaseEnvironment` builds a large floor, directional + point lights, and one pushable physics box per feed entry arranged in a walkable grid, each with the entry's name as floating text attached above it (repository names in Repositories mode, post titles in Posts mode); the character collides with the boxes and pushes them, and each label moves with its box. In Repositories mode the GitHub repository search asks for up to 100 repositories per page. The feed list stays inside the HUD window and scrolls with `PageUp`/`PageDown` to keep the selected entry visible. The environment rebuilds the grid whenever the feed updates (after connect/device-flow authorization and after `R` refresh), shows only the floor and lights when the feed is empty, and caps the grid at the first 100 entries with a log note. The `Main` map stays the persistent level. Movement uses legacy axis/action bindings in `Config/DefaultInput.ini` on keys that do not overlap the HUD keys; the HUD still polls its keys from the player controller, so it needs no input assets or UMG widgets (UMG via C++ was judged disproportionate for a demo feed). Mouse capture is game-only so mouse-look works and HUD key polling continues to receive key state.
 
 ### Blueprint API (`AMcpNewsFeedActor`)
 
@@ -211,11 +212,17 @@ PORT=8893 node examples/unreal-sample/scripts/device-flow-fixture.mjs
 
 Expected device-flow lines include `MCP DEVICE FLOW: user_code=WDJB-MJHT verification_uri=http://127.0.0.1:8893/device ...`, `MCP DEVICE FLOW: vault stored token (token_type=Bearer, expires_in=3600)`, and `MCP SMOKE TEST PASS`; the fixture logs the device authorization request, pending, slow_down, and final token polls. The smoke test also reconnects a fresh `FMcpMultipass` sharing the scratch vault and verifies it reuses the stored token without re-running the device flow.
 
+## Showcase character outfit (Quinn judge look)
+
+The walkable character uses the stock `SKM_Quinn_Simple` mesh and `ABP_Unarmed` animation blueprint, re-skinned with two recolored 1024x1024 diffuse atlases (`T_Quinn_Judge_01_D`, `T_Quinn_Judge_02_D`) and two material instances (`MI_Quinn_Judge_01`, `MI_Quinn_Judge_02`) that keep the original Quinn normal/MRA maps. The look — orange hair, white t-shirt, grey trousers and white/grey trainers — is produced only from the existing Quinn assets in `Content/Characters/Mannequins/`; no downloaded, Fab or MetaHuman character asset is used, and the packaged size grows only by the two small textures and two tiny material instances.
+
+The recoloring is reproducible from the stock textures with the scripts in `Tools/` (export source diffuse PNGs -> luminance-preserving recolor with region masks -> import textures and material instances -> verify). See [`Tools/README.md`](Tools/README.md) for the commands and region masks; `Tools/verify_quinn_judge.py` asserts the textures, material instances and the `AMcpShowcaseCharacter` constructor wiring.
+
 ## Packaging notes (T5/T7)
 
 The plugin is now under `Plugins/MCPMultipass` and is included in packaged builds. The in-game news feed (game mode + HUD + feed actor) ships with the game: the packaged exe shows the feed on the default map and honors `-mcpnewsurl=<url>` and `-mcpfeedmode=posts|repos`. The archive also contains `McpServer/mcp-server.exe`, which the game auto-spawns for the default local URL (see above).
 
-- `Content/Characters/Mannequins/` is listed under `DirectoriesToAlwaysCook` in `Config/DefaultGame.ini` so the mannequin mesh and animation assets are included in packaged builds even though they are referenced only from C++.
+- `Content/Characters/Mannequins/` is listed under `DirectoriesToAlwaysCook` in `Config/DefaultGame.ini` so the mannequin mesh, the Quinn judge textures/material instances and the animation assets are included in packaged builds even though they are referenced only from C++.
 - Repositories mode in the packaged build uses the GitHub profile (`https://api.githubcopilot.com/mcp/`) with the OAuth 2.0 Device Authorization Grant and a public client ID from `Config/DefaultGame.ini` or `-mcpclientid=`. No client secret or runtime environment variable is needed; never embed a secret in the package. Tokens are stored in the per-user encrypted vault (`~/.mcp-multipass/vault.json`), not in the package.
 
 Packaging command used for the release archive:

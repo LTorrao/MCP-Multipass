@@ -37,6 +37,8 @@ T9 | L27 | worker | Bake GitHub OAuth client id/credential into packaged WebSamp
 
 T10 | L30 | worker | Web sample GitHub sign-in via device flow with public client id only; remove baked credential injection | commit: pending
 
+T11 | L32 | worker | Unreal sample character: Quinn female mannequin recolored (orange hair, white t-shirt, grey trousers, trainers) | commit: pending
+
 ## Log
 
 L1 — User's original request verbatim:
@@ -105,3 +107,7 @@ L29 — User follow-up (Mac first-launch workaround): verbatim "before I try it 
 L30 — User follow-up (post-judging security): verbatim "Yes, I see now. I didnt understand at first. OK, then I want to keep the zips working longer term without a leaked secret, so implement the alternative we discussed of the device flow with the public client id only (no secret in the binary) that the .NET/Unreal samples are already using, please". Decision: replace baked GitHub client id+credential with GitHub OAuth device flow using the public OAuth App client id already used by the .NET/Unreal samples; remove the build-time credential baking from the standalone web sample.
 
 L31 — T10 delivered (`7a42e0e`): web sample GitHub sign-in uses OAuth device flow with public client id Ov23li5CgFAjcmhmVZXf (`GITHUB_CLIENT_ID` overrides); T9 baked-credential machinery removed (baked-env module/plugin/tests, workflow env mapping). Tests 40/40. Live check on rebuilt Win64 exe: home shows "Sign in with GitHub", `/github/signin` returns 303 to flow page with real user code + github.com/login/device link + refresh. Workflow run 50502952915 success; release v0.2.0 refreshed: macOS arm64/x64 15:09Z, WebSample Win64 15:08Z, Windows-Samples bundle 15:08Z; published arm64 zip verified to contain the public client id and the self-clearing launcher. Repo Actions credentials WEB_SAMPLE_GITHUB_CLIENT_ID/SECRET now unused.
+
+L32 — User request: "I would like the unreal sample to have a design feeling similar to the picture of the lady in the Multipass document in the illustration of README.md. So, I would like the character to be a woman, with orange hair, white tshirt, grey trousers and trainers. Is it possible or would it make the download to heavy?" → "yes, please". Decision: use the already-shipped engine mannequin Quinn (female, same skeleton/ABP_Unarmed) and a recolored diffuse texture + material instance (orange hair, white t-shirt, grey trousers, trainers); no heavy external character asset.
+
+L33 — T11 delivered: Unreal showcase pawn uses SKM_Quinn_Simple with judge material instances MI_Quinn_Judge_01/02 (recolored diffuse atlases T_Quinn_Judge_01_D/02_D: orange hair, white t-shirt, grey trousers, white/grey trainers; luminance-preserving recolor; Paint Tint white; original normal/MRA kept), ABP_Unarmed unchanged. Tools pipeline under examples/unreal-sample/Tools/ (export/recolor/import/verify). Verified: verify_quinn_judge.py PASS, editor -game smoke PASS (9 tools; echo -> hello from unreal), RunUAT BuildCookRun success, UnrealPak lists Quinn + judge assets, packaged exe smoke exit 0. UnrealSample-Win64.zip 273,819,255 B (before 273,988,670 B; +<1 MB cooked assets).

@@ -4,6 +4,9 @@ An open, embeddable, AI-independent application connectivity framework that uses
 
 If MCP is the USB-C of AI, why shouldn't it be the USB-C of application connectivity? MCP-Multipass brings standardized service discovery, authorization and interoperability to websites, applications and games through a single SDK. No AI required.
 
+<img width="1199" height="1312" alt="image" src="https://github.com/user-attachments/assets/b195a9d5-4ba6-4719-b005-70742c92856a" />
+
+
 Integrating external services into websites, applications and games can be tedious. MCP-Multipass simplifies this process by leveraging the Model Context Protocol (MCP). A single SDK handles service discovery, authorization, secure token storage and refresh, and tool discovery and invocation across compatible MCP servers.
 
 **Connect anything. Authorize anywhere. No AI required.**

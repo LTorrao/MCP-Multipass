@@ -191,8 +191,9 @@ void AMcpNewsFeedHUD::DrawHUD()
 	const float Width = FMath::Max(320.0f, Canvas->SizeX - 2.0f * X);
 
 	const bool bRepositories = Feed && Feed->GetFeedMode() == EMcpFeedMode::Repositories;
-	DrawText(bRepositories ? TEXT("MCP NEWS FEED - REPOSITORIES") : TEXT("MCP NEWS FEED"), FLinearColor(1.0f, 0.85f, 0.3f), X, Y, nullptr, 0.95f);
-	Y += 22.0f;
+	// Every non-list text line shares one size (1.6) and the default engine font; the feed list keeps its own sizes.
+	DrawText(bRepositories ? TEXT("MCP NEWS FEED - REPOSITORIES") : TEXT("MCP NEWS FEED"), FLinearColor(1.0f, 0.85f, 0.3f), X, Y, nullptr, 1.6f);
+	Y += 34.0f;
 
 	if (!Feed)
 	{
@@ -203,8 +204,8 @@ void AMcpNewsFeedHUD::DrawHUD()
 	// GitHub sign-in / sign-out button (toggled with Space; the mouse is captured for camera look).
 	if (bRepositories)
 	{
-		const float ButtonWidth = 400.0f;
-		const float ButtonHeight = 60.0f;
+		const float ButtonWidth = 640.0f;
+		const float ButtonHeight = 92.0f;
 		const float ButtonX = Canvas->SizeX - 48.0f - ButtonWidth;
 		const float ButtonY = 44.0f;
 		const bool bBusy = Feed->IsBusy();
@@ -213,7 +214,7 @@ void AMcpNewsFeedHUD::DrawHUD()
 		FLinearColor Fill;
 		if (bBusy)
 		{
-			ButtonLabel = Feed->IsAwaitingDeviceAuthorization() ? TEXT("Waiting for GitHub authorization...") : TEXT("Signing in...");
+			ButtonLabel = Feed->IsAwaitingDeviceAuthorization() ? TEXT("Waiting for authorization...") : TEXT("Signing in...");
 			Fill = FLinearColor(0.18f, 0.19f, 0.22f, 0.95f);
 		}
 		else if (bSignedIn)
@@ -229,45 +230,45 @@ void AMcpNewsFeedHUD::DrawHUD()
 		const FLinearColor Border = bSignedIn ? FLinearColor(0.55f, 0.6f, 0.65f, 0.9f) : FLinearColor(0.3f, 0.85f, 0.45f, 0.9f);
 		DrawRect(Border, ButtonX - 2.0f, ButtonY - 2.0f, ButtonWidth + 4.0f, ButtonHeight + 4.0f);
 		DrawRect(Fill, ButtonX, ButtonY, ButtonWidth, ButtonHeight);
-		DrawText(ButtonLabel, bBusy ? FLinearColor(0.75f, 0.8f, 0.85f) : FLinearColor::White, ButtonX + 14.0f, ButtonY + 8.0f, nullptr, 1.3f);
+		DrawText(ButtonLabel, bBusy ? FLinearColor(0.75f, 0.8f, 0.85f) : FLinearColor::White, ButtonX + 18.0f, ButtonY + 12.0f, nullptr, 2.6f);
 		if (!bBusy)
 		{
-			DrawText(TEXT("(SPACE BAR to LogInLogout)"), FLinearColor(0.7f, 0.75f, 0.8f), ButtonX + 14.0f, ButtonY + 38.0f, nullptr, 0.7f);
+			DrawText(TEXT("(SPACE BAR to LogInLogout)"), FLinearColor(0.7f, 0.75f, 0.8f), ButtonX + 18.0f, ButtonY + 62.0f, nullptr, 0.8f);
 		}
 	}
 
-	DrawText(Feed->GetStatusText(), FLinearColor(0.8f, 0.85f, 0.9f), X, Y, nullptr, 0.65f);
-	Y += 18.0f;
+	DrawText(Feed->GetStatusText(), FLinearColor(0.8f, 0.85f, 0.9f), X, Y, nullptr, 1.6f);
+	Y += 26.0f;
 
 	if (!Feed->GetNoticeText().IsEmpty())
 	{
-		DrawWrappedText(Feed->GetNoticeText(), FLinearColor(1.0f, 0.75f, 0.3f), X, Y, Width, 0.6f);
-		Y += 8.0f;
+		DrawWrappedText(Feed->GetNoticeText(), FLinearColor(1.0f, 0.75f, 0.3f), X, Y, Width, 1.6f);
+		Y += 14.0f;
 	}
 
 	if (Feed->IsAwaitingDeviceAuthorization())
 	{
-		DrawText(TEXT("Authorize GitHub access in your browser:"), FLinearColor(1.0f, 0.85f, 0.3f), X, Y, nullptr, 0.8f);
-		Y += 18.0f;
-		DrawText(FString::Printf(TEXT("1. Open: %s"), *Feed->GetDeviceVerificationUrl()), FLinearColor::White, X, Y, nullptr, 0.85f);
-		Y += 20.0f;
-		DrawText(FString::Printf(TEXT("2. Enter code: %s"), *Feed->GetDeviceUserCode()), FLinearColor(1.0f, 0.85f, 0.3f), X, Y, nullptr, 1.15f);
+		DrawText(TEXT("Authorize GitHub access in your browser:"), FLinearColor(1.0f, 0.85f, 0.3f), X, Y, nullptr, 1.6f);
+		Y += 30.0f;
+		DrawText(FString::Printf(TEXT("1. Open: %s"), *Feed->GetDeviceVerificationUrl()), FLinearColor::White, X, Y, nullptr, 1.6f);
+		Y += 30.0f;
+		DrawText(FString::Printf(TEXT("2. Enter code: %s"), *Feed->GetDeviceUserCode()), FLinearColor(1.0f, 0.85f, 0.3f), X, Y, nullptr, 1.6f);
+		Y += 38.0f;
+		DrawText(TEXT("Waiting for authorization... the game connects automatically when you approve."), FLinearColor(0.8f, 0.85f, 0.9f), X, Y, nullptr, 1.6f);
 		Y += 26.0f;
-		DrawText(TEXT("Waiting for authorization... the game connects automatically when you approve."), FLinearColor(0.8f, 0.85f, 0.9f), X, Y, nullptr, 0.65f);
-		Y += 18.0f;
 	}
 
 	if (Feed->HasOpenedPost())
 	{
 		const FMcpNewsPost Post = Feed->GetOpenedPost();
-		DrawText(Post.Title, FLinearColor::White, X, Y, nullptr, 0.85f);
-		Y += 17.0f;
-		DrawText(Post.Date, FLinearColor(0.65f, 0.7f, 0.75f), X, Y, nullptr, 0.65f);
-		Y += 17.0f;
+		DrawText(Post.Title, FLinearColor::White, X, Y, nullptr, 1.6f);
+		Y += 28.0f;
+		DrawText(Post.Date, FLinearColor(0.65f, 0.7f, 0.75f), X, Y, nullptr, 1.6f);
+		Y += 28.0f;
 		const FString BodyText = Post.Body.IsEmpty() ? Post.Summary : Post.Body;
-		DrawWrappedText(BodyText, FLinearColor::White, X, Y, Width, 0.65f);
-		Y += 10.0f;
-		DrawText(bRepositories ? TEXT("Enter / Backspace: back to repositories    R: refresh") : TEXT("Enter / Backspace: back to the feed    R: refresh"), FLinearColor(0.6f, 0.65f, 0.7f), X, Y, nullptr, 0.65f);
+		DrawWrappedText(BodyText, FLinearColor::White, X, Y, Width, 1.6f);
+		Y += 18.0f;
+		DrawText(bRepositories ? TEXT("Enter / Backspace: back to repositories    R: refresh") : TEXT("Enter / Backspace: back to the feed    R: refresh"), FLinearColor(0.6f, 0.65f, 0.7f), X, Y, nullptr, 1.6f);
 		return;
 	}
 
@@ -278,11 +279,11 @@ void AMcpNewsFeedHUD::DrawHUD()
 	{
 		if (bRepositories)
 		{
-			DrawText(TEXT("No repositories loaded yet. Authorize GitHub access when prompted or press R to refresh."), FLinearColor(0.8f, 0.85f, 0.9f), X, Y, nullptr, 0.65f);
+			DrawText(TEXT("No repositories loaded yet. Authorize GitHub access when prompted or press R to refresh."), FLinearColor(0.8f, 0.85f, 0.9f), X, Y, nullptr, 1.6f);
 		}
 		else
 		{
-			DrawText(TEXT("No posts loaded yet. Start the sample MCP server (see README) and press R to refresh."), FLinearColor(0.8f, 0.85f, 0.9f), X, Y, nullptr, 0.65f);
+			DrawText(TEXT("No posts loaded yet. Start the sample MCP server (see README) and press R to refresh."), FLinearColor(0.8f, 0.85f, 0.9f), X, Y, nullptr, 1.6f);
 		}
 	}
 	else
@@ -344,5 +345,5 @@ void AMcpNewsFeedHUD::DrawHUD()
 
 	Y = FMath::Min(Y + 6.0f, ListBottom);
 	const FString SignInHint = Feed->IsSignedIn() ? TEXT("SPACE: log out") : TEXT("SPACE: log in");
-	DrawText(FString::Printf(TEXT("PageUp / PageDown: select    Enter: open repository    R: refresh    %s    (%d shown of %d)"), *SignInHint, Last - First, Feed->GetPostCount()), FLinearColor(0.6f, 0.65f, 0.7f), X, Y, nullptr, 0.65f);
+	DrawText(FString::Printf(TEXT("PageUp / PageDown: select    Enter: open repository    R: refresh    %s    (%d shown of %d)"), *SignInHint, Last - First, Feed->GetPostCount()), FLinearColor(0.6f, 0.65f, 0.7f), X, Y, nullptr, 1.6f);
 }

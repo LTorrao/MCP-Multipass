@@ -1,6 +1,6 @@
 # Standalone web sample (Windows and macOS packages)
 
-Builds the self-contained package of the TypeScript web sample (`examples/web-sample/`): a double-clickable `WebSample.exe` (Windows) or `WebSample.command` + `WebSample` (macOS) plus the bundled local MCP server (`McpServer/mcp-server.exe` or `McpServer/mcp-server`). Windows output is `dist/MCP-Multipass-WebSample-Win64.zip`; macOS output is `dist/MCP-Multipass-WebSample-macOS-<arch>.zip`. Judges need no Node.js, npm, terminal, or environment variables.
+Builds the self-contained package of the TypeScript web sample (`examples/web-sample/`): a double-clickable `WebSample.exe` (Windows) or `WebSample.command` + `WebSample` (macOS) plus the bundled local MCP server (`McpServer/mcp-server.exe` or `McpServer/mcp-server`). Windows output is `dist/MCP-Multipass-WebSample-Win64.zip`; macOS output is `dist/MCP-Multipass-WebSample-macOS-<arch>.zip`. The macOS `WebSample.command` launcher runs `xattr -dr com.apple.quarantine .` and `chmod +x ./WebSample` before exec so a downloaded zip launches without manual terminal steps (ad-hoc signed, not notarized; right-click → Open once if Finder still warns). Judges need no Node.js, npm, terminal, or environment variables.
 
 ## macOS build
 

@@ -124,3 +124,7 @@ Out of sprint scope: React/Vue/Angular components, hosted service registry, full
 - `.github/workflows/macos-web-sample.yml` passes `secrets.WEB_SAMPLE_GITHUB_CLIENT_ID` / `secrets.WEB_SAMPLE_GITHUB_CLIENT_SECRET` into the build step as `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` (GitHub Actions rejects secret names starting with `GITHUB_`). Unset secrets degrade gracefully.
 - Verification: web suite 36/36 PASS (3 new `baked-env.test.ts` cases, RED before implementation); standalone build with fake `GITHUB_CLIENT_ID=test-client-id` / `GITHUB_CLIENT_SECRET=test-client-value` logged only the baked key names and the emitted `build/server.cjs` contained both fake values; normal fallback rebuild restored the real local package and logged both keys baked without printing values.
 - Docs updated in `scripts/standalone-web-sample/README.md` (including the secret names and the note that a baked client credential is extractable from the distributed zip; acceptable for the hackathon demo, rotate after submission) and `examples/web-sample/README.md`.
+
+## macOS WebSample launcher: no manual quarantine/chmod workaround (2026-12-19)
+
+`WebSample.command` now removes the download quarantine attribute from its own folder (`xattr -dr com.apple.quarantine .`) and restores `chmod +x ./WebSample` before `exec`, so judges can download, unzip and double-click without terminal workarounds. The package is still ad-hoc signed (not notarized); `README.txt` and the sample READMEs mention the one-time right-click → Open fallback if Finder warns.

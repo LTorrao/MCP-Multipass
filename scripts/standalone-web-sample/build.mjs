@@ -145,10 +145,21 @@ function embedPublicAssetsPlugin(assets) {
   };
 }
 
+const MAC_LAUNCHER_TEXT = [
+  "#!/bin/bash",
+  'cd "$(dirname "$0")" || exit 1',
+  "# Remove the download quarantine flag so macOS does not block this unsigned build on first launch.",
+  "xattr -dr com.apple.quarantine . >/dev/null 2>&1 || true",
+  "chmod +x ./WebSample >/dev/null 2>&1 || true",
+  'exec ./WebSample "$@"',
+  "",
+].join("\n");
+
 const README_TEXT = `MCP Multipass — TypeScript web sample (${isWindows ? "Win64" : "macOS"})
 ================================================
 
 Double-click ${isWindows ? "WebSample.exe" : "WebSample.command"}. It starts the blog locally and opens your browser.
+${isWindows ? "" : "- macOS first launch: the launcher clears the download quarantine itself; if Finder still warns, right-click WebSample.command and choose Open once."}
 
 - No Node.js, npm, or environment variables are required.
 - The site is served at http://127.0.0.1:8800 (if that port is busy, the next free port is used).
@@ -270,7 +281,7 @@ async function main() {
   }
   if (isMac) {
     const commandPath = join(stageDir, "WebSample.command");
-    await writeFile(commandPath, "#!/bin/bash\ncd \"$(dirname \"$0\")\"\nexec ./WebSample \"$@\"\n", "utf8");
+    await writeFile(commandPath, MAC_LAUNCHER_TEXT, "utf8");
     run("chmod", ["+x", commandPath], { cwd: scriptDir });
   }
   await writeFile(join(stageDir, "README.txt"), README_TEXT, "utf8");

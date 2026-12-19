@@ -6,6 +6,10 @@ Builds the self-contained package of the TypeScript web sample (`examples/web-sa
 
 Run the build on macOS (or via the `macOS web sample` GitHub Actions workflow, `.github/workflows/macos-web-sample.yml`). On macOS the build removes the copied Node binary's signature with `codesign --remove-signature`, injects the SEA blob with postject's `--macho-segment-name NODE_SEA`, ad-hoc signs the result with `codesign --sign -`, and zips with `zip -r -y` so executable permissions survive extraction. The staged package includes `WebSample.command`, which runs `./WebSample` when double-clicked.
 
+### macOS Intel (x64) folder mode
+
+Node SEA binaries crash at startup on macOS x64 (`dyld: failed to set up thread local variables ... unsupported thread-local, larger than 4GB`; upstream `nodejs/node#62893`, `#59553` — Node skips its own SEA tests on x64 macOS and pnpm dropped its darwin-x64 SEA artifact for the same reason). On `darwin` + `x64` both build scripts therefore skip SEA and emit a folder-mode package instead: `server.cjs` (the esbuild bundle), `node-runtime` (a copy of the Node binary used for the build), a bash `WebSample` launcher that runs `./node-runtime server.cjs`, and the usual `WebSample.command`; `McpServer/mcp-server` is likewise a bash launcher beside `mcp-server.cjs` that resolves the sibling/parent `node-runtime`. Judges still need no Node.js installation. Apple Silicon keeps the single-file SEA `WebSample`; `WEB_SAMPLE_FORCE_NODE_FOLDER=1` and `MCP_SERVER_FORCE_NODE_FOLDER=1` force folder mode on any platform for local testing.
+
 ## Build
 
 Requires Node.js 24 on Windows x64 and dependencies installed in both standalone script directories (`scripts/standalone-mcp-server` builds the bundled `mcp-server.exe`):

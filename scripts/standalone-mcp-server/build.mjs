@@ -1,10 +1,15 @@
 // Copyright contributors to the MCP Multipass project (Apache 2.0).
 
-// Builds a self-contained Windows executable of the local custom MCP server.
+// Builds a self-contained executable of the local custom MCP server.
 // The TypeScript sources under examples/custom-mcp-server/src are bundled with
 // esbuild, the bundled sample-files directory is embedded into the bundle, and
 // the result is packaged as a Node single executable application (SEA) with
 // postject. The produced exe needs no Node.js installation and no companion files.
+//
+// Node SEA crashes at startup on macOS x64 (dyld: unsupported thread-local,
+// larger than 4GB; nodejs/node#62893). On that platform the build emits a
+// folder-mode package instead: the bundle next to a small bash launcher that
+// runs it with a bundled Node runtime (see the web sample build).
 
 import { spawnSync } from "node:child_process";
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -21,6 +26,21 @@ const buildDir = resolve(scriptDir, "build");
 const SEA_FUSE = "NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2";
 const isMac = process.platform === "darwin";
 const exeName = process.platform === "win32" ? "mcp-server.exe" : "mcp-server";
+// Debug/test knob: force the folder-mode fallback on any platform.
+const forceFolderMode = process.env.MCP_SERVER_FORCE_NODE_FOLDER === "1";
+const useSea = !forceFolderMode && !(isMac && process.arch === "x64");
+
+const FOLDER_LAUNCHER = `#!/bin/bash
+DIR="$(cd "$(dirname "$0")" && pwd)"
+if [ -x "$DIR/node-runtime" ]; then
+  NODE_BIN="$DIR/node-runtime"
+elif [ -x "$DIR/../node-runtime" ]; then
+  NODE_BIN="$DIR/../node-runtime"
+else
+  NODE_BIN="$(command -v node)"
+fi
+exec "$NODE_BIN" "$DIR/mcp-server.cjs" "$@"
+`;
 
 function parseOutPath(argv) {
   for (let index = 0; index < argv.length; index += 1) {
@@ -137,6 +157,20 @@ async function main() {
     logLevel: "info",
     plugins: [embedSampleFilesPlugin(sampleTree)],
   });
+
+  if (!useSea) {
+    // Folder-mode fallback (macOS x64): emit the bundle next to a bash launcher
+    // that resolves a bundled Node runtime (node-runtime beside the launcher or
+    // one level up) and falls back to `node` on PATH.
+    const bundleOutPath = `${outPath}.cjs`;
+    await copyFile(bundlePath, bundleOutPath);
+    await writeFile(outPath, FOLDER_LAUNCHER, "utf8");
+    if (process.platform !== "win32") {
+      run("chmod", ["+x", outPath], { cwd: scriptDir });
+    }
+    console.log(`Built folder-mode launcher + bundle: ${relative(repoRoot, outPath).split(sep).join("/")} (+.cjs)`);
+    return;
+  }
 
   await writeFile(
     seaConfigPath,

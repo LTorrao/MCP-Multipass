@@ -101,7 +101,11 @@ dotnet run --project examples/dotnet-sample -- --tool list_files --args '{"path"
 Real providers:
 
 ```bash
-# GitHub (same OAuth App as above: set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in the environment)
+# GitHub with zero configuration: device flow, public client id only (no secret)
+# Open the printed github.com/login/device URL and enter the short code.
+dotnet run --project examples/dotnet-sample -- --github-device
+
+# GitHub with a pre-registered OAuth App loopback flow (set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET)
 dotnet run --project examples/dotnet-sample -- --github
 
 # Notion
@@ -115,7 +119,7 @@ Use `--no-browser` to just print the authorization URL. The full option/env tabl
 
 ```bash
 dotnet run --project packages/sdk-dotnet/tests/McpMultipass.Sdk.Tests/McpMultipass.Sdk.Tests.csproj
-# expect: 8/8 tests passed
+# expect: 9/9 tests passed
 ```
 
 ## 5. Platform 3 — Unreal Engine 5.9 sample (native C++ plugin)

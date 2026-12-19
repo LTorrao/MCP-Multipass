@@ -32,7 +32,17 @@ dotnet run --project examples/dotnet-sample -- \
   --args '{"path":"."}'
 ```
 
-## Run against GitHub MCP (pre-registered OAuth App)
+## Run against GitHub MCP with zero configuration (device flow)
+
+No client secret and no loopback callback are needed: the sample uses the GitHub OAuth App device authorization grant (RFC 8628) with the public client id embedded in the sample.
+
+```bash
+dotnet run --project examples/dotnet-sample -- --github-device
+```
+
+The sample prints `https://github.com/login/device` and a short user code, opens the browser unless `--no-browser` is set, waits for approval, stores the token encrypted in the vault (connection id `github`), then lists the GitHub tools and calls one. Subsequent runs reuse the stored token until it expires. The OAuth App must have **Enable Device Flow** turned on in its GitHub settings. Set `GITHUB_CLIENT_ID` to override the embedded public client id (no secret is ever required for this path).
+
+## Run against GitHub MCP (pre-registered OAuth App loopback flow)
 
 Create a GitHub OAuth App with a loopback callback (`http://127.0.0.1:<port>/callback`; the loopback port is chosen at runtime) and supply its credentials through the environment. Do not commit secrets.
 
@@ -68,6 +78,7 @@ Optional `MCP_SCOPES` (space/comma separated), `MCP_RESOURCE`, and `MCP_CONNECTI
 |---|---|
 | `--url <url>` | Generic MCP server URL (default `MCP_SERVER_URL` or `http://127.0.0.1:8786/mcp`). |
 | `--github` / `--notion` | Use the built-in `github` / `notion` profile. |
+| `--github-device` | Connect to GitHub MCP with the device flow (public client id, no secret). |
 | `--connection <id>` | Override connection id (vault isolation key). |
 | `--tool <name>` | Tool to call. |
 | `--message <text>` | Echo tool message. |

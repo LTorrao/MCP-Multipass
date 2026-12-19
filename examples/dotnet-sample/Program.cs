@@ -18,6 +18,7 @@ internal static class Program
             Options:
               --url <url>         Connect to a generic MCP server URL (default: http://127.0.0.1:8786/mcp)
               --github            Connect to GitHub MCP using GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET
+              --github-device     Connect to GitHub MCP with the device flow (public client id, no secret)
               --notion            Connect to Notion MCP
               --connection <id>   Override the connection id used for vault isolation
               --tool <name>       Tool to call (default: echo when present, otherwise the first listed tool)
@@ -44,6 +45,7 @@ internal static class Program
     {
         string? url = null;
         var github = false;
+        var githubDevice = false;
         var notion = false;
         string? tool = null;
         string? message = null;
@@ -75,6 +77,9 @@ internal static class Program
                     break;
                 case "--github":
                     github = true;
+                    break;
+                case "--github-device":
+                    githubDevice = true;
                     break;
                 case "--notion":
                     notion = true;
@@ -145,7 +150,7 @@ internal static class Program
             });
 
             var profile = GetEnv("MCP_PROFILE");
-            var target = github || string.Equals(profile, "github", StringComparison.OrdinalIgnoreCase)
+            var target = github || githubDevice || string.Equals(profile, "github", StringComparison.OrdinalIgnoreCase)
                 ? "github"
                 : notion || string.Equals(profile, "notion", StringComparison.OrdinalIgnoreCase)
                     ? "notion"
@@ -171,6 +176,20 @@ internal static class Program
                 connectOptions.Scopes = scopesEnv
                     .Split(new[] { ' ', ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     .ToList();
+            }
+
+            if (githubDevice)
+            {
+                var deviceClientId = GetEnv("GITHUB_CLIENT_ID") ?? GitHubDeviceFlow.DefaultClientId;
+                if (GitHubDeviceFlow.IsPlaceholderClientId(deviceClientId))
+                {
+                    throw new MultipassException(
+                        "Set GITHUB_CLIENT_ID (public OAuth App client id; no secret needed) to use --github-device.");
+                }
+                var vault = new TokenVault(vaultOptions);
+                using var deviceHttp = new HttpClient();
+                await GitHubDeviceFlow.EnsureTokensAsync(
+                    vault, "github", deviceClientId, deviceHttp, shouldOpenBrowser);
             }
 
             Console.WriteLine($"Connecting to {target} ...");

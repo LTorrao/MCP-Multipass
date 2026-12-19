@@ -17,8 +17,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-13
-          - runner: macos-14
+          # macos-15 is Apple Silicon (arm64); macos-15-intel is x86_64.
+          - runner: macos-15
+          - runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -48,4 +49,5 @@ jobs:
         if: ${{ inputs.release_tag != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ inputs.release_tag }}" dist/MCP-Multipass-WebSample-macOS-*.zip --clobber
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: gh release upload "$RELEASE_TAG" dist/MCP-Multipass-WebSample-macOS-*.zip --clobber

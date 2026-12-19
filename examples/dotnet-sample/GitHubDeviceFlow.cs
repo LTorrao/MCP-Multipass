@@ -17,7 +17,7 @@ internal static class GitHubDeviceFlow
     /// the GITHUB_CLIENT_ID environment variable. Device Flow must be enabled
     /// for the OAuth App in its GitHub settings.
     /// </summary>
-    public const string DefaultClientId = "YOUR_GITHUB_OAUTH_APP_CLIENT_ID";
+    public const string DefaultClientId = "Ov23li5CgFAjcmhmVZXf";
 
     public static readonly string[] Scopes = { "repo", "read:user", "offline_access" };
 

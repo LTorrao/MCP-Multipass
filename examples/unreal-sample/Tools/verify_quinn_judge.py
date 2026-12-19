@@ -1,13 +1,12 @@
 # Copyright contributors to the MCP Multipass project (Apache 2.0).
-"""Verify the T11 Quinn judge textures and material instances.
+"""Verify the Quinn judge assets and the showcase character wiring.
 
 Run with:
 
     UnrealEditor-Cmd.exe <uproject> -run=pythonscript ^
       -script="<this file>" -unattended -nosplash -stdout
 
-Logs `QUINN VERIFY PASS` when every check succeeds, otherwise logs each failure.
-The playable character itself moved to the Lady mesh (see verify_lady_character.py).
+Logs `QUINN VERIFY PASS` when every check succeeds, otherwise logs each failure
 and exits non-zero.
 """
 
@@ -60,6 +59,25 @@ for instance_name, parent_name, diffuse_name, normal_name, mra_name in expected:
     tint = mel.get_material_instance_vector_parameter_value(instance, "Paint Tint")
     check(abs(tint.r - 1.0) < 1e-3 and abs(tint.g - 1.0) < 1e-3 and abs(tint.b - 1.0) < 1e-3,
           f"{instance_name} Paint Tint = ({tint.r}, {tint.g}, {tint.b}), expected white")
+
+# Showcase character default object: Quinn mesh, both judge material slots, ABP_Unarmed.
+character_class = unreal.load_class(None, "/Script/UnrealSample.McpShowcaseCharacter")
+check(character_class is not None, "missing /Script/UnrealSample.McpShowcaseCharacter")
+if character_class is not None:
+    cdo = unreal.get_default_object(character_class)
+    mesh_component = cdo.get_editor_property("mesh")
+    skeletal_mesh = mesh_component.get_editor_property("skeletal_mesh_asset")
+    check(asset_path(skeletal_mesh) == "/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple",
+          f"character mesh = {asset_path(skeletal_mesh)}, expected SKM_Quinn_Simple")
+    slot0 = mesh_component.get_material(0)
+    slot1 = mesh_component.get_material(1)
+    check(asset_path(slot0) == f"{MATERIAL_DEST}/MI_Quinn_Judge_01",
+          f"character slot 0 = {asset_path(slot0)}, expected MI_Quinn_Judge_01")
+    check(asset_path(slot1) == f"{MATERIAL_DEST}/MI_Quinn_Judge_02",
+          f"character slot 1 = {asset_path(slot1)}, expected MI_Quinn_Judge_02")
+    anim_class = mesh_component.get_editor_property("anim_class")
+    check(anim_class is not None and "ABP_Unarmed" in anim_class.get_path_name(),
+          f"character anim class = {anim_class.get_path_name() if anim_class else None}, expected ABP_Unarmed")
 
 if failures:
     unreal.log_warning(f"QUINN VERIFY FAIL: {len(failures)} check(s) failed")

@@ -6,13 +6,14 @@
 #include "GameFramework/Character.h"
 #include "McpShowcaseCharacter.generated.h"
 
+class UAnimSequence;
 class UCameraComponent;
 class USpringArmComponent;
 
 /**
- * Walkable showcase character using the Unreal Quinn mannequin (SKM_Quinn_Simple) with the
- * judge outfit material instances (MI_Quinn_Judge_01/02), the ABP_Unarmed animation
- * blueprint and a third-person spring-arm camera.
+ * Walkable showcase character using the Aria Blake character (SKM_Ariablake) with her own
+ * materials and Idle/Walk/Run/Jump animation sequences (single-node playback) and a
+ * third-person spring-arm camera.
  * Uses legacy input bindings from Config/DefaultInput.ini on keys that do not overlap the HUD:
  *   W / A / S / D - move relative to controller yaw
  *   Mouse         - look (AddControllerYawInput / AddControllerPitchInput)
@@ -26,6 +27,8 @@ class UNREALSAMPLE_API AMcpShowcaseCharacter : public ACharacter
 public:
 	AMcpShowcaseCharacter();
 
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 protected:
@@ -35,9 +38,26 @@ protected:
 	void LookUp(float Value);
 
 private:
+	void UpdateLocomotionAnimation();
+
 	UPROPERTY()
 	TObjectPtr<USpringArmComponent> CameraBoom;
 
 	UPROPERTY()
 	TObjectPtr<UCameraComponent> FollowCamera;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Showcase", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UAnimSequence> IdleAnimation;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Showcase", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UAnimSequence> WalkAnimation;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Showcase", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UAnimSequence> RunAnimation;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Showcase", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UAnimSequence> JumpAnimation;
+
+	UPROPERTY()
+	TObjectPtr<UAnimSequence> CurrentAnimation;
 };

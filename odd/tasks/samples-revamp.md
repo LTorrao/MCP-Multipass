@@ -121,3 +121,7 @@ L34 — User rejected the recolored mannequin: "No, I would prefer an actual mes
 L35 — User: "it seems the model you are trying is just too low poly, could you find a better and faster to get alternative of a character of a lady with short orange hair, white tshirt and gray trousers and snikers?" Chose Grab3D "Business Woman" (CC0, high detail, rigged, short bob) to replace the low-poly Quaternius mesh: recolor short bob orange, suit to white top/grey trousers, boots to trainers/sneakers; decimate + downsize textures to keep the zip small; reuse the existing Lady import/animation pipeline.
 
 L36 — User: "The game runs but i cannot see the character. Can we go back to Quinn?" Reverted T13 (Lady mesh invisible in game): restored Quinn character (`SKM_Quinn_Simple` + judge material instances) in `McpShowcaseCharacter`, removed `Content/Characters/Lady` and the Lady pipeline/Tools docs, dropped the Lady cook directory, rebuilt the Win64 package and both Unreal zips, refreshed v0.2.0 assets.
+
+L37 — User supplied Aria Blake UE project at `AriaBlake_Unreal` and asked: "first, lets try without making changes, just replace Quinn with Aria so we can try and see". T14: swap showcase pawn to `SKM_Ariablake` + `ABP_Ariablake`, no recoloring, with real packaged-build visual proof.
+
+L38 — User approved Aria: "It is looking wonderfully, thank you! Now please commit, push, and merge with main, and be back to ODD branch so we can try making the hair orange and the coat white". Next: recolor Aria hair orange, coat/shirt white.

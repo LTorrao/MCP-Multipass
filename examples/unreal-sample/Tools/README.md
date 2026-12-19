@@ -13,6 +13,7 @@ MetaHuman assets).
 | `recolor_quinn.py` | Pillow + numpy: luminance-preserving recolor into `output/T_Quinn_Judge_01_D.png` and `output/T_Quinn_Judge_02_D.png`. |
 | `import_quinn_judge.py` | Unreal Editor Python: imports the recolored textures and creates `MI_Quinn_Judge_01` / `MI_Quinn_Judge_02`. |
 | `verify_quinn_judge.py` | Unreal Editor Python: asserts textures, material instances and the `AMcpShowcaseCharacter` CDO wiring. |
+| `verify_aria_character.py` | Unreal Editor Python: asserts the Aria Blake mesh/skeleton/bounds, 30 material slots, four animation sequences and the `AMcpShowcaseCharacter` CDO wiring. |
 
 ## Region labels
 
@@ -37,6 +38,21 @@ python "%T%\recolor_quinn.py" --source-dir "%T%\source-textures"
 "%UE%" "%UP%" -run=pythonscript -script="%T%\import_quinn_judge.py" -unattended -nosplash -stdout
 "%UE%" "%UP%" -run=pythonscript -script="%T%\verify_quinn_judge.py" -unattended -nosplash -stdout
 ```
+
+## Aria Blake showcase character
+
+The current showcase character is the unmodified **Aria Blake** asset set under
+`Content/AriaBlake/` (copied from the local `AriaBlake_Unreal/` source project,
+which is gitignored). No recolor or import pipeline is needed; verify the
+wiring with:
+
+```bat
+"%UE%" "%UP%" -run=pythonscript -script="%T%\verify_aria_character.py" -unattended -nosplash -stdout
+```
+
+Expected output ends with `ARIA VERIFY PASS`.
+
+## Quinn judge outfit pipeline
 
 `import_quinn_judge.py` copies the import settings of the stock diffuse
 textures and keeps the original normal/MRA maps by inheriting from

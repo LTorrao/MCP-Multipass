@@ -16,3 +16,6 @@ Saved/
 # Presenter rehearsal recording output
 scripts/demo-video/out/
 scripts/demo-video/.browsers/
+
+# Local Aria Blake source project (downloaded, never committed)
+AriaBlake_Unreal/

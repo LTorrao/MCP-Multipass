@@ -216,6 +216,7 @@ internal static class Program
             ("Auto-starts the bundled local MCP server for the default URL and cleans it up", TestAutoStartAsync),
             ("Reuses an already-running local MCP server for the default URL", TestReuseExistingServerAsync),
             ("GitHub device-flow sign-in stores the token and reuses it", TestGitHubDeviceSignInAsync),
+            ("GitHub repository listing uses the stored token", TestGitHubReposAsync),
         };
 
         var passed = 0;
@@ -320,6 +321,64 @@ internal static class Program
         await service.SignOutAsync();
         Check.True(!await service.HasStoredTokenAsync(), "Sign-out clears the stored token");
         Check.True(await vault.GetTokensAsync("github") is null, "Vault no longer holds the GitHub token");
+    }
+
+    private static async Task TestGitHubReposAsync()
+    {
+        string? authHeader = null;
+        var repoRequests = 0;
+        await using var fake = new FakeHttpServer(request =>
+        {
+            if (request.Method == "GET" && request.Path.StartsWith("/user/repos"))
+            {
+                repoRequests++;
+                authHeader = request.Headers
+                    .Split("\r\n")
+                    .FirstOrDefault(line => line.StartsWith("Authorization:", StringComparison.OrdinalIgnoreCase));
+                return new FakeHttpServer.Response(
+                    200,
+                    "application/json",
+                    "[{\"full_name\":\"LTorrao/MCP-Multipass\",\"description\":\"MCP multiplexer\",\"language\":\"TypeScript\",\"private\":false,\"html_url\":\"https://github.com/LTorrao/MCP-Multipass\",\"stargazers_count\":7}," +
+                    "{\"full_name\":\"LTorrao/secret-lab\",\"description\":null,\"language\":\"C#\",\"private\":true,\"html_url\":\"https://github.com/LTorrao/secret-lab\",\"stargazers_count\":0}]");
+            }
+            return new FakeHttpServer.Response(404, "application/json", "{\"error\":\"not_found\"}");
+        });
+        using var temp = new TempDirectory();
+        var vault = new TokenVault(new TokenVaultOptions
+        {
+            KeyFilePath = Path.Combine(temp.Path, "vault.key"),
+            VaultFilePath = Path.Combine(temp.Path, "vault.json"),
+        });
+        await vault.SetTokensAsync("github", new TokenSet { AccessToken = "gho_repos_token" });
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        var service = new GitHubReposService(
+            temp.Path,
+            new GitHubReposOptions { ApiBaseUrl = fake.BaseUrl },
+            http);
+
+        var repos = await service.ListReposAsync();
+        Check.Equal(2, repos.Count, "Repository listing returns every repo");
+        Check.Equal("LTorrao/MCP-Multipass", repos[0].FullName, "Repo full name is mapped");
+        Check.Equal("MCP multiplexer", repos[0].Description, "Repo description is mapped");
+        Check.Equal("TypeScript", repos[0].Language, "Repo language is mapped");
+        Check.True(!repos[0].IsPrivate, "Public repo is not flagged private");
+        Check.Equal(7, repos[0].Stars, "Repo star count is mapped");
+        Check.True(repos[1].IsPrivate, "Private repo is flagged private");
+        Check.Equal("", repos[1].Description, "Missing description maps to empty text");
+        Check.True(
+            authHeader?.Contains("Bearer gho_repos_token", StringComparison.Ordinal) == true,
+            "Repository request carries the stored token as a Bearer header");
+        Check.Equal(1, repoRequests, "Repository listing requested once");
+
+        using var empty = new TempDirectory();
+        var unsigned = new GitHubReposService(
+            empty.Path,
+            new GitHubReposOptions { ApiBaseUrl = fake.BaseUrl },
+            http);
+        await Check.ThrowsAsync<InvalidOperationException>(
+            () => unsigned.ListReposAsync(),
+            "Not signed in");
+        Check.Equal(1, repoRequests, "Unsigned listing issues no HTTP request");
     }
 
     private static Task TestTaskStorePersistenceAsync()
@@ -569,7 +628,7 @@ internal static class Program
 
 internal sealed class FakeHttpServer : IAsyncDisposable
 {
-    public sealed record Request(string Method, string Path, string Body);
+    public sealed record Request(string Method, string Path, string Body, string Headers);
 
     public sealed record Response(int Status, string ContentType, string Body);
 
@@ -651,7 +710,7 @@ internal sealed class FakeHttpServer : IAsyncDisposable
                     }
                     offset += read;
                 }
-                var request = new Request(requestLine[0], requestLine[1], Encoding.UTF8.GetString(bodyBytes));
+                var request = new Request(requestLine[0], requestLine[1], Encoding.UTF8.GetString(bodyBytes), headerText.ToString());
                 Response response;
                 try
                 {

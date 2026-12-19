@@ -3,96 +3,42 @@ using System.Windows;
 
 namespace McpMultipass.WpfTodo;
 
-public sealed class TaskRow
+public sealed class RepoRow
 {
-    public string Id { get; init; } = "";
-    public string Title { get; init; } = "";
-    public string Notes { get; init; } = "";
-    public bool Done { get; init; }
-    public bool HasNotes => !string.IsNullOrWhiteSpace(Notes);
+    public string FullName { get; init; } = "";
+    public string Description { get; init; } = "";
+    public string Meta { get; init; } = "";
+    public bool HasDescription => !string.IsNullOrWhiteSpace(Description);
 }
 
 public partial class MainWindow : Window
 {
-    private readonly TaskStore _store;
     private readonly GitHubSignInService _github;
+    private readonly GitHubReposService _repos;
     private bool _githubSignedIn;
 
     public MainWindow()
     {
         InitializeComponent();
-        _store = new TaskStore();
-        _github = new GitHubSignInService(TaskSyncService.DefaultVaultDirectory());
+        var vaultDirectory = TaskSyncService.DefaultVaultDirectory();
+        _github = new GitHubSignInService(vaultDirectory);
+        _repos = new GitHubReposService(vaultDirectory);
         Loaded += async (_, _) =>
         {
             try
             {
-                SetGitHubSignedIn(await _github.HasStoredTokenAsync());
+                if (await _github.HasStoredTokenAsync())
+                {
+                    SetGitHubSignedIn(true);
+                    await LoadReposAsync();
+                }
             }
             catch
             {
                 // A vault read failure leaves the button usable for a fresh sign-in.
             }
         };
-        RefreshTasks();
-        StatusText.Text = "Ready — tasks are saved locally";
-    }
-
-    private void RefreshTasks()
-    {
-        var rows = _store.Tasks
-            .OrderBy(task => task.Done)
-            .ThenBy(task => task.CreatedAt, StringComparer.Ordinal)
-            .Select(task => new TaskRow
-            {
-                Id = task.Id,
-                Title = task.Title,
-                Notes = task.Notes,
-                Done = task.Done,
-            })
-            .ToList();
-        TaskList.ItemsSource = rows;
-        var open = _store.Tasks.Count(task => !task.Done);
-        var done = _store.Tasks.Count(task => task.Done);
-        CountsText.Text = $"{open} open · {done} done";
-    }
-
-    private void AddButton_Click(object sender, RoutedEventArgs e)
-    {
-        var title = TitleInput.Text.Trim();
-        if (title.Length == 0)
-        {
-            StatusText.Text = "Enter a task title first";
-            return;
-        }
-        _store.Add(title, NotesInput.Text.Trim());
-        TitleInput.Text = "";
-        NotesInput.Text = "";
-        RefreshTasks();
-        StatusText.Text = "Task added";
-    }
-
-    private void DoneCheckBox_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not System.Windows.Controls.CheckBox checkBox ||
-            checkBox.Tag is not string id)
-        {
-            return;
-        }
-        _store.SetDone(id, checkBox.IsChecked == true);
-        RefreshTasks();
-        StatusText.Text = checkBox.IsChecked == true ? "Task marked done" : "Task reopened";
-    }
-
-    private void DeleteButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not System.Windows.Controls.Button button || button.Tag is not string id)
-        {
-            return;
-        }
-        _store.Delete(id);
-        RefreshTasks();
-        StatusText.Text = "Task deleted";
+        StatusText.Text = "Ready — sign in with GitHub to load your repositories";
     }
 
     private void SetGitHubSignedIn(bool signedIn)
@@ -108,6 +54,67 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task LoadReposAsync()
+    {
+        RefreshReposButton.IsEnabled = false;
+        StatusText.Text = "Loading repositories...";
+        try
+        {
+            var repos = await _repos.ListReposAsync();
+            RepoList.ItemsSource = repos
+                .Select(repo =>
+                {
+                    var metaParts = new List<string>();
+                    if (!string.IsNullOrWhiteSpace(repo.Language))
+                    {
+                        metaParts.Add(repo.Language);
+                    }
+                    metaParts.Add($"{repo.Stars} ★");
+                    if (repo.IsPrivate)
+                    {
+                        metaParts.Add("Private");
+                    }
+                    return new RepoRow
+                    {
+                        FullName = repo.FullName,
+                        Description = repo.Description,
+                        Meta = string.Join(" · ", metaParts),
+                    };
+                })
+                .ToList();
+            ReposHint.Visibility = Visibility.Collapsed;
+            RepoList.Visibility = Visibility.Visible;
+            CountsText.Text = $"{repos.Count} repos";
+            StatusText.Text = $"Loaded {repos.Count} repositories";
+        }
+        catch (Exception error)
+        {
+            RepoList.ItemsSource = null;
+            RepoList.Visibility = Visibility.Collapsed;
+            ReposHint.Text = $"Could not load repositories: {error.Message}";
+            ReposHint.Visibility = Visibility.Visible;
+            CountsText.Text = "0 repos";
+            StatusText.Text = "Repository load failed";
+        }
+        finally
+        {
+            RefreshReposButton.IsEnabled = true;
+        }
+    }
+
+    private async void RefreshReposButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_githubSignedIn)
+        {
+            ReposHint.Text = "Sign in with GitHub in the Integrations panel to load your repositories.";
+            ReposHint.Visibility = Visibility.Visible;
+            RepoList.Visibility = Visibility.Collapsed;
+            StatusText.Text = "Not signed in to GitHub";
+            return;
+        }
+        await LoadReposAsync();
+    }
+
     private async void GitHubSignInButton_Click(object sender, RoutedEventArgs e)
     {
         GitHubSignInButton.IsEnabled = false;
@@ -117,6 +124,11 @@ public partial class MainWindow : Window
             {
                 await _github.SignOutAsync();
                 SetGitHubSignedIn(false);
+                RepoList.ItemsSource = null;
+                RepoList.Visibility = Visibility.Collapsed;
+                ReposHint.Text = "Sign in with GitHub in the Integrations panel to load your repositories.";
+                ReposHint.Visibility = Visibility.Visible;
+                CountsText.Text = "0 repos";
                 StatusText.Text = "Signed out of GitHub";
                 return;
             }
@@ -145,6 +157,7 @@ public partial class MainWindow : Window
                 });
             SetGitHubSignedIn(true);
             StatusText.Text = result.AlreadySignedIn ? "Already signed in to GitHub" : "GitHub signed in";
+            await LoadReposAsync();
         }
         catch (Exception error)
         {

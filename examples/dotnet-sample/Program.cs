@@ -21,7 +21,7 @@ internal static class Program
               --github-device     Connect to GitHub MCP with the device flow (public client id, no secret)
               --notion            Connect to Notion MCP
               --connection <id>   Override the connection id used for vault isolation
-              --tool <name>       Tool to call (default: echo when present, otherwise the first listed tool)
+              --tool <name>       Tool to call (default: echo when present, then get_me, otherwise the first listed tool)
               --message <text>    Message argument for the echo tool (default: hello from dotnet sample)
               --args <json>       JSON object arguments for the tool call
               --vault-dir <dir>   Store vault.key and vault.json in this directory
@@ -206,7 +206,9 @@ internal static class Program
 
             var toolToCall = tool ?? (tools.Any(candidate => candidate.Name == "echo")
                 ? "echo"
-                : tools.FirstOrDefault()?.Name);
+                : tools.Any(candidate => candidate.Name == "get_me")
+                    ? "get_me"
+                    : tools.FirstOrDefault()?.Name);
             if (string.IsNullOrEmpty(toolToCall))
             {
                 Console.Error.WriteLine("Error: the MCP server did not expose any tools to call.");

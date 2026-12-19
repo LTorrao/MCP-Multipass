@@ -4,8 +4,11 @@ An open, embeddable, AI-independent application connectivity framework that uses
 
 If MCP is the USB-C of AI, why shouldn't it be the USB-C of application connectivity? MCP-Multipass brings standardized service discovery, authorization and interoperability to websites, applications and games through a single SDK. No AI required.
 
-<img width="1199" height="1312" alt="image" src="https://github.com/user-attachments/assets/b195a9d5-4ba6-4719-b005-70742c92856a" />
-
+<p align="center">
+<img width="1199" height="1312" alt="image" src="https://github.com/user-attachments/assets/5b388860-f66d-4409-8164-468d82f00899" />
+  <br>
+  <em>Inspired by Luc Besson’s visionary universe and Leeloo’s Multipass in The Fifth Element, with full respect for the intellectual property rights of their respective owners. An independent project of a fan, with no official affiliation or endorsement.</em>
+</p>
 
 Integrating external services into websites, applications and games can be tedious. MCP-Multipass simplifies this process by leveraging the Model Context Protocol (MCP). A single SDK handles service discovery, authorization, secure token storage and refresh, and tool discovery and invocation across compatible MCP servers.
 
@@ -18,9 +21,9 @@ An AI model is merely one possible consumer of the protocol. A conventional webs
 <p align="center">
   <img width="1536" height="1024"
        alt="MCP Multipass concept illustration"
-       src="https://github.com/user-attachments/assets/5b388860-f66d-4409-8164-468d82f00899" />
+       src="https://github.com/user-attachments/assets/b195a9d5-4ba6-4719-b005-70742c92856a" />
   <br>
-  <em>Inspired by Luc Besson’s visionary universe and Leeloo’s Multipass in The Fifth Element, with full respect for the intellectual property rights of their respective owners. An independent project of a fan, with no official affiliation or endorsement.</em>
+  <em></em>
 </p>
 
 ## Status and submission sprint

@@ -875,6 +875,52 @@ void AMcpNewsFeedActor::Disconnect()
 	StatusText = TEXT("Disconnected");
 }
 
+void AMcpNewsFeedActor::SignOut()
+{
+	FString BusyError;
+	if (!TryBeginOperation(BusyError))
+	{
+		OnFeedUpdated.Broadcast(false, BusyError);
+		return;
+	}
+
+	TSharedPtr<FMcpMultipass> MultipassPtr = GetOrCreateMultipass();
+	const FString InConnectionId = EffectiveConnectionId();
+	const EMcpFeedMode InMode = FeedMode;
+	TWeakObjectPtr<AMcpNewsFeedActor> WeakThis(this);
+
+	Async(EAsyncExecution::Thread, [WeakThis, MultipassPtr, InConnectionId, InMode]()
+	{
+		FMcpError Error;
+		MultipassPtr->Disconnect(InConnectionId);
+		const bool bDeleted = MultipassPtr->GetVault().DeleteTokens(InConnectionId, Error);
+		const FString Message = bDeleted
+			? (InMode == EMcpFeedMode::Repositories ? TEXT("Signed out of GitHub") : TEXT("Disconnected and signed out"))
+			: FString::Printf(TEXT("Signed out; could not remove stored token: %s"), *Error.ToString());
+
+		AsyncTask(ENamedThreads::GameThread, [WeakThis, bDeleted, Message]()
+		{
+			AMcpNewsFeedActor* Actor = WeakThis.Get();
+			if (!Actor)
+			{
+				return;
+			}
+			Actor->EndOperation();
+			Actor->bConnected = false;
+			Actor->bAwaitingDeviceAuthorization = false;
+			Actor->DeviceUserCode.Reset();
+			Actor->DeviceVerificationUrl.Reset();
+			Actor->DeviceVerificationUrlComplete.Reset();
+			Actor->bHasOpenedPost = false;
+			Actor->Posts.Reset();
+			Actor->SelectedIndex = 0;
+			Actor->StatusText = Message;
+			UE_LOG(LogTemp, Display, TEXT("MCP News Feed: %s"), *Message);
+			Actor->OnFeedUpdated.Broadcast(bDeleted, Message);
+		});
+	});
+}
+
 void AMcpNewsFeedActor::SelectNext()
 {
 	if (Posts.Num() > 0)
@@ -942,6 +988,11 @@ bool AMcpNewsFeedActor::IsBusy() const
 }
 
 bool AMcpNewsFeedActor::IsConnected() const
+{
+	return bConnected;
+}
+
+bool AMcpNewsFeedActor::IsSignedIn() const
 {
 	return bConnected;
 }

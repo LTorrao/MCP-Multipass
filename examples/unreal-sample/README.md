@@ -128,7 +128,7 @@ For the packaged build, only the public client ID needs to be present in `Config
 
    Repositories mode: configure the public client ID (see [GitHub client ID configuration](#github-client-id-configuration)) and launch with the default mode (or `-mcpfeedmode=repos`); no local server is needed unless you override `-mcpnewsurl=`.
 
-2. Run the game (PIE in the editor, `UnrealSample.exe -game`, or the packaged build). The HUD shows `MCP NEWS FEED` (or `MCP NEWS FEED - REPOSITORIES`), the connection status, the device-flow prompt (verification URL + user code) when authorization is pending, and the feed list.
+2. Run the game (PIE in the editor, `UnrealSample.exe -game`, or the packaged build). The HUD shows `MCP NEWS FEED` (or `MCP NEWS FEED - REPOSITORIES`), the connection status, a GitHub sign-in/sign-out button in the top-right corner (Repositories mode, `Sign in with GitHub` / `Sign out of GitHub` with a `(SPACE BAR to LogInLogout)` hint), the device-flow prompt (verification URL + user code) when authorization is pending, and the feed list. The button toggles: **Sign in with GitHub** runs the device flow (or reuses a stored token) and loads the repositories; **Sign out of GitHub** disconnects and deletes the stored vault token so the next sign-in prompts again.
 3. Keys (both modes):
    - `W` / `A` / `S` / `D` or the arrow keys - move the character relative to the camera yaw
    - `Mouse` - look around (yaw/pitch)
@@ -137,6 +137,7 @@ For the packaged build, only the public client ID needs to be present in `Config
    - `Enter` - posts: open the selected post (loads its body via `posts_get`) or go back; repositories: open the selected repository's description locally or go back
    - `Backspace` - go back to the feed list
    - `R` - refresh the feed (`posts_list` or the discovered repository listing tool)
+   - `Space` (or `G`) - press the GitHub sign-in/sign-out button (toggles sign in / sign out in Repositories mode; Space also jumps the character)
 
 The scene behind the HUD is generated in C++ at begin play (no editor-time map changes): the player pawn is the real Unreal mannequin (`SKM_Manny_Simple` with the `ABP_Unarmed` idle/walk/run animation blueprint, cooked from `Content/Characters/Mannequins/`), and `AMcpShowcaseEnvironment` builds a large floor, directional + point lights, and one pushable physics box per feed entry arranged in a walkable grid, each with the entry's name as floating text attached above it (repository names in Repositories mode, post titles in Posts mode); the character collides with the boxes and pushes them, and each label moves with its box. In Repositories mode the GitHub repository search asks for up to 100 repositories per page. The feed list stays inside the HUD window and scrolls with `PageUp`/`PageDown` to keep the selected entry visible. The environment rebuilds the grid whenever the feed updates (after connect/device-flow authorization and after `R` refresh), shows only the floor and lights when the feed is empty, and caps the grid at the first 100 entries with a log note. The `Main` map stays the persistent level. Movement uses legacy axis/action bindings in `Config/DefaultInput.ini` on keys that do not overlap the HUD keys; the HUD still polls its keys from the player controller, so it needs no input assets or UMG widgets (UMG via C++ was judged disproportionate for a demo feed). Mouse capture is game-only so mouse-look works and HUD key polling continues to receive key state.
 
@@ -148,8 +149,9 @@ The scene behind the HUD is generated in C++ at begin play (no editor-time map c
 | `RefreshFeed` | Posts: call `posts_list`; Repositories: discover the listing tool via `tools/list` and call it; replace the entries |
 | `OpenPost(Index)` / `OpenSelectedPost` | Posts: call `posts_get` and expose the body; Repositories: open the entry's description locally |
 | `Disconnect` | End the MCP session |
+| `SignOut` | Disconnect, delete the stored vault token for this connection, and clear the feed and status |
 
-Delegates: `OnConnectCompleted`, `OnFeedUpdated`, `OnPostOpened` (all `bSuccess` + message), and `OnDeviceAuthorizationReady(UserCode, VerificationUrl)` for device flow. Read accessors: `GetPost`, `GetPostCount`, `GetSelectedIndex`, `GetOpenedPost`, `GetStatusText`, `GetFeedMode`, `GetNoticeText`, `GetDeviceUserCode`, `GetDeviceVerificationUrl`, `IsAwaitingDeviceAuthorization`; Blueprint-readable properties `DeviceUserCode`, `DeviceVerificationUrl`, `DeviceVerificationUrlComplete`, `NoticeText`. Set `FeedMode` (`Repositories` default, or `Posts`), `NewsUrl`, `ConnectionId`, `bAutoConnectOnBeginPlay`, `bAutoFetchFeedOnConnect`, `bOpenBrowserOnAuthorize` as properties. Auto-connect is skipped when `-mcpsmoketest=` is present so the smoke test drives its own connections.
+Delegates: `OnConnectCompleted`, `OnFeedUpdated`, `OnPostOpened` (all `bSuccess` + message), and `OnDeviceAuthorizationReady(UserCode, VerificationUrl)` for device flow. Read accessors: `GetPost`, `GetPostCount`, `GetSelectedIndex`, `GetOpenedPost`, `GetStatusText`, `GetFeedMode`, `GetNoticeText`, `GetDeviceUserCode`, `GetDeviceVerificationUrl`, `IsAwaitingDeviceAuthorization`, `IsConnected`, `IsSignedIn`; Blueprint-readable properties `DeviceUserCode`, `DeviceVerificationUrl`, `DeviceVerificationUrlComplete`, `NoticeText`. Set `FeedMode` (`Repositories` default, or `Posts`), `NewsUrl`, `ConnectionId`, `bAutoConnectOnBeginPlay`, `bAutoFetchFeedOnConnect`, `bOpenBrowserOnAuthorize` as properties. Auto-connect is skipped when `-mcpsmoketest=` is present so the smoke test drives its own connections.
 
 ## Standalone local MCP server exe
 
@@ -198,7 +200,7 @@ PORT=8892 node tests/fixtures/oauth-test-server/src/server.ts
 "X:/UnrealEngine-5.9.0-preview-1/Engine/Binaries/Win64/UnrealEditor.exe" "X:/MCP-Multipass/examples/unreal-sample/UnrealSample.uproject" -game -nullrhi -nosound -stdout -unattended -log -mcpsmoketest=<authMcpUrl>/mcp -mcpclientid=mcp-multipass-test-client -mcpautoapprove
 ```
 
-`-mcpautoapprove` performs the authorization GET locally so the 302 redirect hits the loopback callback; with a client id the smoke test also verifies `Refresh()` and encrypted vault reuse from a fresh `FMcpMultipass` instance. The smoke test uses a scratch vault under `Saved/McpSmokeTest/` (gitignored) and deletes it before each run.
+`-mcpautoapprove` performs the authorization GET locally so the 302 redirect hits the loopback callback; with a client id the smoke test also verifies `Refresh()`, encrypted vault reuse from a fresh `FMcpMultipass` instance, and that sign-out (`DeleteTokens`) removes the stored token (`MCP SIGN OUT: stored vault token removed`). The smoke test uses a scratch vault under `Saved/McpSmokeTest/` (gitignored) and deletes it before each run.
 
 Device flow against a local HTTP stand-in (no live GitHub authorization): `examples/unreal-sample/scripts/device-flow-fixture.mjs` serves `/login/device/code`, `/login/oauth/access_token` (first poll `authorization_pending`, second `slow_down`, third access token with no refresh token), and an auth-gated `/mcp` endpoint. `-mcpoauthhost=<base-url>` (or `MCP_OAUTH_HOST`) overrides the hardcoded GitHub device/token endpoints for this test:
 

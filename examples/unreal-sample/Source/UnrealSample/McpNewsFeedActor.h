@@ -49,6 +49,8 @@ struct FMcpNewsPost
  *   RefreshFeed()      - call posts_list and replace the feed entries.
  *   OpenPost(Index)    - call posts_get for one entry and expose its body.
  *   Disconnect()       - end the MCP session.
+ *   SignOut()          - disconnect and delete the stored vault token so the next Connect
+ *                        runs the sign-in flow again.
  * The URL defaults to http://127.0.0.1:8786/mcp and can be overridden with -mcpnewsurl=<url>.
  * Blocking SDK calls run on background threads; results are broadcast on the game thread.
  */
@@ -130,6 +132,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MCP News Feed")
 	void Disconnect();
 
+	/** Disconnect and delete the stored vault token; clears the feed and status. */
+	UFUNCTION(BlueprintCallable, Category = "MCP News Feed")
+	void SignOut();
+
 	UFUNCTION(BlueprintCallable, Category = "MCP News Feed")
 	void SelectNext();
 
@@ -168,6 +174,10 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "MCP News Feed")
 	bool IsConnected() const;
+
+	/** True while a connection is active, i.e. the GitHub sign-in (or posts connection) is live. */
+	UFUNCTION(BlueprintPure, Category = "MCP News Feed")
+	bool IsSignedIn() const;
 
 	UFUNCTION(BlueprintPure, Category = "MCP News Feed")
 	bool IsAwaitingDeviceAuthorization() const;

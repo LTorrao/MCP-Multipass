@@ -424,6 +424,29 @@ private:
 						{
 							ReuseMultipass.Disconnect(ReuseConnectionId);
 						}
+
+						// Sign out: deleting the stored token must leave nothing reusable behind.
+						FMcpError DeleteError;
+						if (!Multipass.GetVault().DeleteTokens(ConnectionId, DeleteError))
+						{
+							Failures.Add(FString::Printf(TEXT("sign-out token delete failed: %s"), *DeleteError.ToString()));
+						}
+						else
+						{
+							TOptional<FMcpTokenSet> RemainingTokens;
+							if (!Multipass.GetVault().GetTokens(ConnectionId, RemainingTokens, DeleteError))
+							{
+								Failures.Add(FString::Printf(TEXT("sign-out vault read failed: %s"), *DeleteError.ToString()));
+							}
+							else if (RemainingTokens.IsSet())
+							{
+								Failures.Add(TEXT("sign-out did not remove the stored vault token"));
+							}
+							else
+							{
+								UE_LOG(LogTemp, Display, TEXT("MCP SIGN OUT: stored vault token removed"));
+							}
+						}
 					}
 				}
 			}

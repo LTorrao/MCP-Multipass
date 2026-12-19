@@ -134,8 +134,20 @@ void AMcpNewsFeedHUD::DrawHUD()
 		const bool bEnter = PC->IsInputKeyDown(EKeys::Enter);
 		const bool bBack = PC->IsInputKeyDown(EKeys::BackSpace);
 		const bool bRefresh = PC->IsInputKeyDown(EKeys::R);
+		const bool bSignIn = PC->IsInputKeyDown(EKeys::SpaceBar) || PC->IsInputKeyDown(EKeys::G);
 		if (Feed)
 		{
+			if (bSignIn && !bWasSignIn && !Feed->IsBusy())
+			{
+				if (Feed->IsSignedIn())
+				{
+					Feed->SignOut();
+				}
+				else
+				{
+					Feed->Connect();
+				}
+			}
 			if (bUp && !bWasUp)
 			{
 				Feed->SelectPrevious();
@@ -169,6 +181,7 @@ void AMcpNewsFeedHUD::DrawHUD()
 		bWasEnter = bEnter;
 		bWasBack = bBack;
 		bWasRefresh = bRefresh;
+		bWasSignIn = bSignIn;
 	}
 
 	DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.55f), 24.0f, 24.0f, Canvas->SizeX - 48.0f, Canvas->SizeY - 48.0f);
@@ -185,6 +198,42 @@ void AMcpNewsFeedHUD::DrawHUD()
 	{
 		DrawText(TEXT("No MCP news feed actor in this level."), FLinearColor::White, X, Y, nullptr, 0.65f);
 		return;
+	}
+
+	// GitHub sign-in / sign-out button (toggled with Space; the mouse is captured for camera look).
+	if (bRepositories)
+	{
+		const float ButtonWidth = 400.0f;
+		const float ButtonHeight = 60.0f;
+		const float ButtonX = Canvas->SizeX - 48.0f - ButtonWidth;
+		const float ButtonY = 44.0f;
+		const bool bBusy = Feed->IsBusy();
+		const bool bSignedIn = Feed->IsSignedIn();
+		FString ButtonLabel;
+		FLinearColor Fill;
+		if (bBusy)
+		{
+			ButtonLabel = Feed->IsAwaitingDeviceAuthorization() ? TEXT("Waiting for GitHub authorization...") : TEXT("Signing in...");
+			Fill = FLinearColor(0.18f, 0.19f, 0.22f, 0.95f);
+		}
+		else if (bSignedIn)
+		{
+			ButtonLabel = TEXT("Sign out of GitHub");
+			Fill = FLinearColor(0.16f, 0.2f, 0.18f, 0.95f);
+		}
+		else
+		{
+			ButtonLabel = TEXT("Sign in with GitHub");
+			Fill = FLinearColor(0.12f, 0.32f, 0.2f, 0.95f);
+		}
+		const FLinearColor Border = bSignedIn ? FLinearColor(0.55f, 0.6f, 0.65f, 0.9f) : FLinearColor(0.3f, 0.85f, 0.45f, 0.9f);
+		DrawRect(Border, ButtonX - 2.0f, ButtonY - 2.0f, ButtonWidth + 4.0f, ButtonHeight + 4.0f);
+		DrawRect(Fill, ButtonX, ButtonY, ButtonWidth, ButtonHeight);
+		DrawText(ButtonLabel, bBusy ? FLinearColor(0.75f, 0.8f, 0.85f) : FLinearColor::White, ButtonX + 14.0f, ButtonY + 8.0f, nullptr, 1.3f);
+		if (!bBusy)
+		{
+			DrawText(TEXT("(SPACE BAR to LogInLogout)"), FLinearColor(0.7f, 0.75f, 0.8f), ButtonX + 14.0f, ButtonY + 38.0f, nullptr, 0.7f);
+		}
 	}
 
 	DrawText(Feed->GetStatusText(), FLinearColor(0.8f, 0.85f, 0.9f), X, Y, nullptr, 0.65f);
@@ -294,5 +343,6 @@ void AMcpNewsFeedHUD::DrawHUD()
 	}
 
 	Y = FMath::Min(Y + 6.0f, ListBottom);
-	DrawText(FString::Printf(TEXT("PageUp / PageDown: select    Enter: open repository    R: refresh    (%d shown of %d)"), Last - First, Feed->GetPostCount()), FLinearColor(0.6f, 0.65f, 0.7f), X, Y, nullptr, 0.65f);
+	const FString SignInHint = Feed->IsSignedIn() ? TEXT("SPACE: log out") : TEXT("SPACE: log in");
+	DrawText(FString::Printf(TEXT("PageUp / PageDown: select    Enter: open repository    R: refresh    %s    (%d shown of %d)"), *SignInHint, Last - First, Feed->GetPostCount()), FLinearColor(0.6f, 0.65f, 0.7f), X, Y, nullptr, 0.65f);
 }

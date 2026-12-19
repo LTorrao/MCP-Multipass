@@ -316,6 +316,10 @@ internal static class Program
         var second = await service.SignInAsync(_ => { }, _ => Task.CompletedTask);
         Check.True(second.AlreadySignedIn, "Second sign-in reuses the stored token");
         Check.Equal(1, deviceRequests, "Second sign-in does not request a device code");
+
+        await service.SignOutAsync();
+        Check.True(!await service.HasStoredTokenAsync(), "Sign-out clears the stored token");
+        Check.True(await vault.GetTokensAsync("github") is null, "Vault no longer holds the GitHub token");
     }
 
     private static Task TestTaskStorePersistenceAsync()

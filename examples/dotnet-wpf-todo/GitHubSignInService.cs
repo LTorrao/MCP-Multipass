@@ -59,6 +59,11 @@ public sealed class GitHubSignInService
         _http = httpClient ?? new HttpClient();
     }
 
+    public async Task SignOutAsync()
+    {
+        await _vault.DeleteTokensAsync(_options.ConnectionId);
+    }
+
     public async Task<bool> HasStoredTokenAsync()
     {
         var stored = await _vault.GetTokensAsync(_options.ConnectionId);

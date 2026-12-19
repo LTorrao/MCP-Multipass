@@ -14,7 +14,7 @@ Config/DefaultGame.ini
 Config/DefaultInput.ini                 # legacy movement/look bindings for the showcase pawn
 Content/Characters/Mannequins/          # Unreal mannequin mesh, materials, textures, ABP_Unarmed, anims
 Content/AriaBlake/                      # Aria Blake showcase character (mesh, skeleton, anims, materials, textures)
-Tools/                                  # Character asset pipelines (Quinn judge outfit; Aria verify script)
+Tools/                                  # Character asset pipelines (Quinn judge outfit; Aria recolor/verify scripts)
 Source/
   UnrealSample.Target.cs
   UnrealSampleEditor.Target.cs
@@ -217,11 +217,11 @@ Expected device-flow lines include `MCP DEVICE FLOW: user_code=WDJB-MJHT verific
 
 ## Showcase character (Aria Blake)
 
-The walkable character uses the **Aria Blake** mesh (`SKM_Ariablake`, skeleton `SK_AriaBlake_unreal_Skeleton`, 30 material slots under `/Game/AriaBlake/Materials/`) imported unmodified from a ready-made UE project (`AriaBlake_Unreal/`, kept out of the repo via `.gitignore`). No recoloring or visual edits are applied. The mesh is ~191 cm tall and is placed at capsule-local `(0, 0, -94.6)` with `-90°` yaw so the feet sit at the capsule bottom and the mesh faces forward.
+The walkable character uses the **Aria Blake** mesh (`SKM_Ariablake`, skeleton `SK_AriaBlake_unreal_Skeleton`, 30 material slots under `/Game/AriaBlake/Materials/`), copied from a ready-made UE project (`AriaBlake_Unreal/`, kept out of the repo via `.gitignore`). The sample recolors only the **hair to copper-orange** (dye parameters on the five LWHQ hair material instances; normal/ORM/opacity maps untouched) and the **shirt to white** (luminance-preserving recolor of `T_Shirt_Diffuse` keeping fold shading, no 255 clipping); all other character assets are unchanged. The mesh is ~191 cm tall and is placed at capsule-local `(0, 0, -94.6)` with `-90°` yaw so the feet sit at the capsule bottom and the mesh faces forward.
 
 `AMcpShowcaseCharacter` plays locomotion with `AnimationSingleNode` and per-state sequences (`AS_MF_Idle`, `AS_MF_Walk_Fwd`, `AS_MF_Run_Fwd`, `AS_MM_Jump`) chosen from the pawn's horizontal speed and falling state (`>350` cm/s -> run, `>10` cm/s -> walk, falling -> jump). The stock `ABP_Ariablake`/`ABP_Manny` blueprints are not used at runtime because they pull in the Control Rig / PBIK `CR_Mannequin_BasicFootIK` graph; that asset is still provided in `Content/Characters/Mannequins/Rigs/` (duplicated from `CR_Mannequin_FootIK`) so `ABP_Manny` compiles and cooks cleanly. Movement, camera boom, capsule, HUD, feed, collision and the `Main` map are unchanged from the Quinn pawn.
 
-The Quinn assets (`SKM_Quinn_Simple`, `MI_Quinn_Judge_01/02`, `ABP_Unarmed`) and their pipeline remain in `Content/Characters/Mannequins/` and `Tools/` so the previous showcase character can be restored without re-importing. `Tools/verify_aria_character.py` asserts the Aria mesh/skeleton/bounds, the 30 material slots, the four animation assets and the `AMcpShowcaseCharacter` CDO wiring (see [`Tools/README.md`](Tools/README.md)).
+The Quinn assets (`SKM_Quinn_Simple`, `MI_Quinn_Judge_01/02`, `ABP_Unarmed`) and their pipeline remain in `Content/Characters/Mannequins/` and `Tools/` so the previous showcase character can be restored without re-importing. The Aria recolor pipeline (`Tools/export_aria_textures.py`, `Tools/recolor_aria.py`, `Tools/import_aria_recolor.py`) reproduces the orange hair and white shirt; `Tools/verify_aria_character.py` asserts the Aria mesh/skeleton/bounds, the 30 material slots, the four animation assets and the `AMcpShowcaseCharacter` CDO wiring (see [`Tools/README.md`](Tools/README.md)).
 
 ## Packaging notes (T5/T7)
 

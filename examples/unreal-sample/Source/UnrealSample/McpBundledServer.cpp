@@ -82,16 +82,25 @@ TArray<FString> FMcpBundledServer::CandidateExecutablePaths()
 	const FString ExecDir = FPaths::GetPath(FPlatformProcess::ExecutablePath());
 	const FString ProjectDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
 
-	// Packaged root exe: <root>/McpServer/mcp-server.exe.
-	AddCandidate(FPaths::Combine(ExecDir, TEXT("McpServer"), TEXT("mcp-server.exe")));
-	// Project/editor build: <project>/Binaries/Win64/McpServer/mcp-server.exe.
-	AddCandidate(FPaths::Combine(ExecDir, TEXT("Binaries"), TEXT("Win64"), TEXT("McpServer"), TEXT("mcp-server.exe")));
-	// Shipping exe under <root>/UnrealSample/Binaries/Win64/: root is three levels up.
-	AddCandidate(FPaths::Combine(ExecDir, TEXT(".."), TEXT(".."), TEXT(".."), TEXT("McpServer"), TEXT("mcp-server.exe")));
-	AddCandidate(FPaths::Combine(ProjectDir, TEXT("McpServer"), TEXT("mcp-server.exe")));
-	AddCandidate(FPaths::Combine(ProjectDir, TEXT("Binaries"), TEXT("Win64"), TEXT("McpServer"), TEXT("mcp-server.exe")));
-	// Packaged project dir <root>/UnrealSample: server lives in <root>/McpServer.
-	AddCandidate(FPaths::Combine(ProjectDir, TEXT(".."), TEXT("McpServer"), TEXT("mcp-server.exe")));
+	// The bundled server is mcp-server.exe on Windows and mcp-server on macOS/Linux.
+	const TCHAR* const ServerNames[] = {TEXT("mcp-server.exe"), TEXT("mcp-server")};
+	for (const TCHAR* ServerName : ServerNames)
+	{
+		// Packaged root exe: <root>/McpServer/mcp-server(.exe).
+		AddCandidate(FPaths::Combine(ExecDir, TEXT("McpServer"), ServerName));
+		// Project/editor build: <project>/Binaries/<Platform>/McpServer/mcp-server(.exe).
+		AddCandidate(FPaths::Combine(ExecDir, TEXT("Binaries"), TEXT("Win64"), TEXT("McpServer"), ServerName));
+		AddCandidate(FPaths::Combine(ExecDir, TEXT("Binaries"), TEXT("Mac"), TEXT("McpServer"), ServerName));
+		// Shipping exe under <root>/UnrealSample/Binaries/Win64/: root is three levels up.
+		AddCandidate(FPaths::Combine(ExecDir, TEXT(".."), TEXT(".."), TEXT(".."), TEXT("McpServer"), ServerName));
+		AddCandidate(FPaths::Combine(ProjectDir, TEXT("McpServer"), ServerName));
+		AddCandidate(FPaths::Combine(ProjectDir, TEXT("Binaries"), TEXT("Win64"), TEXT("McpServer"), ServerName));
+		AddCandidate(FPaths::Combine(ProjectDir, TEXT("Binaries"), TEXT("Mac"), TEXT("McpServer"), ServerName));
+		// Packaged project dir <root>/UnrealSample: server lives in <root>/McpServer.
+		AddCandidate(FPaths::Combine(ProjectDir, TEXT(".."), TEXT("McpServer"), ServerName));
+		// macOS packaged app: <root>/UnrealSample.app/Contents/MacOS/UnrealSample; root is three levels up.
+		AddCandidate(FPaths::Combine(ExecDir, TEXT(".."), TEXT(".."), TEXT(".."), TEXT("McpServer"), ServerName));
+	}
 	return Candidates;
 }
 

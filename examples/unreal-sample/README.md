@@ -2,6 +2,8 @@
 
 Minimal Unreal Engine 5.9 C++ project demonstrating the `MCPMultipass` plugin: connect, authorize, list tools, and call a tool - plus an in-game **news feed** that by default connects to the real GitHub remote MCP server (`https://api.githubcopilot.com/mcp/`) with OAuth 2.0 Device Authorization Grant and lists the signed-in user's repositories. A local posts feed remains available via `-mcpfeedmode=posts` or as an automatic fallback when no GitHub client ID is configured. The plugin lives inside the project at `Plugins/MCPMultipass`, so it builds and packages with the game.
 
+> Building the Mac version on a Mac? Follow [`README-mac.md`](README-mac.md).
+
 ## Layout
 
 ```

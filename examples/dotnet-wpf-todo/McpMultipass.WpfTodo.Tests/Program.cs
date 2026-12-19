@@ -3,6 +3,8 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
+using System.Text;
+using McpMultipass;
 using McpMultipass.WpfTodo;
 
 namespace McpMultipass.WpfTodo.Tests;
@@ -213,6 +215,7 @@ internal static class Program
             ("Sync pulls remote tasks and removals into local stores", TestSyncPullAsync),
             ("Auto-starts the bundled local MCP server for the default URL and cleans it up", TestAutoStartAsync),
             ("Reuses an already-running local MCP server for the default URL", TestReuseExistingServerAsync),
+            ("GitHub device-flow sign-in stores the token and reuses it", TestGitHubDeviceSignInAsync),
         };
 
         var passed = 0;
@@ -240,6 +243,79 @@ internal static class Program
         var service = new TaskSyncService(store, vaultDir);
         await service.ConnectAsync($"{server.BaseUrl}/mcp");
         return service;
+    }
+
+    private static async Task TestGitHubDeviceSignInAsync()
+    {
+        var tokenAttempts = 0;
+        var deviceRequests = 0;
+        await using var fake = new FakeHttpServer(request =>
+        {
+            if (request.Method == "POST" && request.Path == "/login/device/code")
+            {
+                deviceRequests++;
+                Check.True(request.Body.Contains("client_id=device-client"), "Device request carries the client id");
+                Check.True(request.Body.Contains("scope=repo"), "Device request carries the requested scope");
+                Check.True(!request.Body.Contains("client_secret"), "Device request carries no client secret");
+                return new FakeHttpServer.Response(
+                    200,
+                    "application/json",
+                    "{\"device_code\":\"device-123\",\"user_code\":\"WDJB-MJHT\",\"verification_uri\":\"https://github.com/login/device\",\"expires_in\":900,\"interval\":0}");
+            }
+            if (request.Method == "POST" && request.Path == "/login/oauth/access_token")
+            {
+                tokenAttempts++;
+                if (tokenAttempts == 1)
+                {
+                    return new FakeHttpServer.Response(200, "application/json", "{\"error\":\"authorization_pending\"}");
+                }
+                return new FakeHttpServer.Response(
+                    200,
+                    "application/json",
+                    "{\"access_token\":\"gho_device_token\",\"scope\":\"repo\",\"token_type\":\"bearer\"}");
+            }
+            return new FakeHttpServer.Response(404, "application/json", "{\"error\":\"not_found\"}");
+        });
+        using var temp = new TempDirectory();
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        var service = new GitHubSignInService(
+            temp.Path,
+            new GitHubSignInOptions
+            {
+                DeviceCodeEndpoint = $"{fake.BaseUrl}/login/device/code",
+                TokenEndpoint = $"{fake.BaseUrl}/login/oauth/access_token",
+                ClientId = "device-client",
+                PollIntervalSeconds = 0,
+            },
+            http);
+        Check.True(!await service.HasStoredTokenAsync(), "Fresh vault has no GitHub token");
+        GitHubDevicePrompt? seenPrompt = null;
+        string? openedUrl = null;
+        var result = await service.SignInAsync(
+            prompt => seenPrompt = prompt,
+            url =>
+            {
+                openedUrl = url;
+                return Task.CompletedTask;
+            });
+        Check.Equal("WDJB-MJHT", seenPrompt?.UserCode, "Prompt shows the user code");
+        Check.Equal("https://github.com/login/device", seenPrompt?.VerificationUri, "Prompt shows the verification URL");
+        Check.Equal("https://github.com/login/device", openedUrl, "Browser opened the verification URL");
+        Check.True(!result.AlreadySignedIn, "First sign-in runs the device flow");
+        Check.Equal(2, tokenAttempts, "Polling retried after authorization_pending");
+        Check.Equal(1, deviceRequests, "Device code requested once");
+        Check.True(await service.HasStoredTokenAsync(), "Token stored in the app vault");
+        var vault = new TokenVault(new TokenVaultOptions
+        {
+            KeyFilePath = Path.Combine(temp.Path, "vault.key"),
+            VaultFilePath = Path.Combine(temp.Path, "vault.json"),
+        });
+        var stored = await vault.GetTokensAsync("github");
+        Check.Equal("gho_device_token", stored?.AccessToken, "Vault holds the device access token");
+
+        var second = await service.SignInAsync(_ => { }, _ => Task.CompletedTask);
+        Check.True(second.AlreadySignedIn, "Second sign-in reuses the stored token");
+        Check.Equal(1, deviceRequests, "Second sign-in does not request a device code");
     }
 
     private static Task TestTaskStorePersistenceAsync()
@@ -484,5 +560,124 @@ internal static class Program
         Check.Equal(0, storeA.Tasks.Count, "A removed the remotely deleted task locally");
         await serviceA.DisconnectAsync();
         await serviceB.DisconnectAsync();
+    }
+}
+
+internal sealed class FakeHttpServer : IAsyncDisposable
+{
+    public sealed record Request(string Method, string Path, string Body);
+
+    public sealed record Response(int Status, string ContentType, string Body);
+
+    private readonly TcpListener _listener;
+    private readonly CancellationTokenSource _cts = new();
+    private readonly Func<Request, Response> _handler;
+    public string BaseUrl { get; }
+
+    public FakeHttpServer(Func<Request, Response> handler)
+    {
+        _handler = handler;
+        _listener = new TcpListener(IPAddress.Loopback, 0);
+        _listener.Start();
+        var port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+        BaseUrl = $"http://127.0.0.1:{port}";
+        _ = Task.Run(AcceptLoopAsync);
+    }
+
+    private async Task AcceptLoopAsync()
+    {
+        while (!_cts.IsCancellationRequested)
+        {
+            TcpClient client;
+            try
+            {
+                client = await _listener.AcceptTcpClientAsync(_cts.Token);
+            }
+            catch
+            {
+                break;
+            }
+            _ = Task.Run(() => HandleClientAsync(client));
+        }
+    }
+
+    private async Task HandleClientAsync(TcpClient client)
+    {
+        using (client)
+        {
+            try
+            {
+                using var stream = client.GetStream();
+                var headerText = new StringBuilder();
+                var buffer = new byte[1];
+                while (!headerText.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal))
+                {
+                    var read = await stream.ReadAsync(buffer.AsMemory(0, 1), _cts.Token);
+                    if (read == 0)
+                    {
+                        return;
+                    }
+                    headerText.Append((char)buffer[0]);
+                    if (headerText.Length > 65536)
+                    {
+                        return;
+                    }
+                }
+                var lines = headerText.ToString().Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+                var requestLine = lines[0].Split(' ');
+                var contentLength = 0;
+                foreach (var line in lines.Skip(1))
+                {
+                    var colon = line.IndexOf(':');
+                    if (colon > 0 &&
+                        line[..colon].Trim().Equals("Content-Length", StringComparison.OrdinalIgnoreCase) &&
+                        int.TryParse(line[(colon + 1)..].Trim(), out var length))
+                    {
+                        contentLength = length;
+                    }
+                }
+                var bodyBytes = new byte[contentLength];
+                var offset = 0;
+                while (offset < contentLength)
+                {
+                    var read = await stream.ReadAsync(bodyBytes.AsMemory(offset, contentLength - offset), _cts.Token);
+                    if (read == 0)
+                    {
+                        break;
+                    }
+                    offset += read;
+                }
+                var request = new Request(requestLine[0], requestLine[1], Encoding.UTF8.GetString(bodyBytes));
+                Response response;
+                try
+                {
+                    response = _handler(request);
+                }
+                catch
+                {
+                    response = new Response(500, "application/json", "{\"error\":\"server_error\"}");
+                }
+                var body = Encoding.UTF8.GetBytes(response.Body);
+                var head = Encoding.ASCII.GetBytes(
+                    $"HTTP/1.1 {response.Status} {(response.Status == 200 ? "OK" : "Error")}\r\n" +
+                    $"Content-Type: {response.ContentType}\r\n" +
+                    $"Content-Length: {body.Length}\r\n" +
+                    "Connection: close\r\n\r\n");
+                await stream.WriteAsync(head, _cts.Token);
+                await stream.WriteAsync(body, _cts.Token);
+            }
+            catch
+            {
+                // Ignore aborted client connections.
+            }
+        }
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        _cts.Cancel();
+        _listener.Stop();
+        _cts.Dispose();
+        return ValueTask.CompletedTask;
     }
 }

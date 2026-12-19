@@ -23,12 +23,28 @@ public partial class MainWindow : Window
 {
     private readonly TaskStore _store;
     private readonly TaskSyncService _sync;
+    private readonly GitHubSignInService _github;
 
     public MainWindow()
     {
         InitializeComponent();
         _store = new TaskStore();
         _sync = new TaskSyncService(_store);
+        _github = new GitHubSignInService(TaskSyncService.DefaultVaultDirectory());
+        Loaded += async (_, _) =>
+        {
+            try
+            {
+                if (await _github.HasStoredTokenAsync())
+                {
+                    GitHubStateText.Text = "Signed in — token stored in the encrypted vault";
+                }
+            }
+            catch
+            {
+                // A vault read failure leaves the button usable for a fresh sign-in.
+            }
+        };
         RefreshTasks();
         StatusText.Text = "Ready — tasks are saved locally";
     }
@@ -142,6 +158,49 @@ public partial class MainWindow : Window
         finally
         {
             ConnectButton.IsEnabled = true;
+        }
+    }
+
+    private async void GitHubSignInButton_Click(object sender, RoutedEventArgs e)
+    {
+        GitHubSignInButton.IsEnabled = false;
+        GitHubStateText.Text = "Requesting a device code...";
+        StatusText.Text = "Starting GitHub sign-in";
+        try
+        {
+            var result = await _github.SignInAsync(
+                prompt => Dispatcher.Invoke(() =>
+                {
+                    GitHubCodeText.Text = $"{prompt.UserCode}\n{prompt.VerificationUri}";
+                    GitHubCodeText.Visibility = Visibility.Visible;
+                    GitHubStateText.Text = $"Open {prompt.VerificationUri} and enter the code above";
+                    StatusText.Text = $"Waiting for GitHub approval — code {prompt.UserCode}";
+                }),
+                url =>
+                {
+                    try
+                    {
+                        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                    }
+                    catch
+                    {
+                        // Best effort browser launch; the URL and code stay visible in the panel.
+                    }
+                    return Task.CompletedTask;
+                });
+            GitHubStateText.Text = result.AlreadySignedIn
+                ? "Signed in — token already stored in the encrypted vault"
+                : "Signed in — token stored in the encrypted vault";
+            StatusText.Text = "GitHub signed in";
+        }
+        catch (Exception error)
+        {
+            GitHubStateText.Text = $"GitHub sign-in failed: {error.Message}";
+            StatusText.Text = "GitHub sign-in failed";
+        }
+        finally
+        {
+            GitHubSignInButton.IsEnabled = true;
         }
     }
 

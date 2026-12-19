@@ -39,6 +39,10 @@ T10 | L30 | worker | Web sample GitHub sign-in via device flow with public clien
 
 T11 | L32 | worker | Unreal sample character: Quinn female mannequin recolored (orange hair, white t-shirt, grey trousers, trainers) | commit: pending
 
+T12 | L34 | worker | Unreal sample: real CC0 rigged low-poly lady mesh (orange hair, white t-shirt, grey trousers, trainers) replacing the mannequin | commit: pending
+
+T13 | L35 | worker | Unreal sample: replace low-poly Lady with Grab3D Business Woman (CC0) recolored (orange bob, white top, grey trousers, trainers) | commit: pending
+
 ## Log
 
 L1 — User's original request verbatim:
@@ -111,3 +115,7 @@ L31 — T10 delivered (`7a42e0e`): web sample GitHub sign-in uses OAuth device f
 L32 — User request: "I would like the unreal sample to have a design feeling similar to the picture of the lady in the Multipass document in the illustration of README.md. So, I would like the character to be a woman, with orange hair, white tshirt, grey trousers and trainers. Is it possible or would it make the download to heavy?" → "yes, please". Decision: use the already-shipped engine mannequin Quinn (female, same skeleton/ABP_Unarmed) and a recolored diffuse texture + material instance (orange hair, white t-shirt, grey trousers, trainers); no heavy external character asset.
 
 L33 — T11 delivered: Unreal showcase pawn uses SKM_Quinn_Simple with judge material instances MI_Quinn_Judge_01/02 (recolored diffuse atlases T_Quinn_Judge_01_D/02_D: orange hair, white t-shirt, grey trousers, white/grey trainers; luminance-preserving recolor; Paint Tint white; original normal/MRA kept), ABP_Unarmed unchanged. Tools pipeline under examples/unreal-sample/Tools/ (export/recolor/import/verify). Verified: verify_quinn_judge.py PASS, editor -game smoke PASS (9 tools; echo -> hello from unreal), RunUAT BuildCookRun success, UnrealPak lists Quinn + judge assets, packaged exe smoke exit 0. UnrealSample-Win64.zip 273,819,255 B (before 273,988,670 B; +<1 MB cooked assets).
+
+L34 — User rejected the recolored mannequin: "No, I would prefer an actual mesh of a lady with orange hair, white tshirt, grey pants and snikers, please. Is this possible?" Chose option 1: source a CC0-licensed rigged low-poly female character, retarget/integrate with the sample's animation, recolor (orange hair, white t-shirt, grey trousers, trainers), package and verify; install Blender headless in temp if needed; keep size small.
+
+L35 — User: "it seems the model you are trying is just too low poly, could you find a better and faster to get alternative of a character of a lady with short orange hair, white tshirt and gray trousers and snikers?" Chose Grab3D "Business Woman" (CC0, high detail, rigged, short bob) to replace the low-poly Quaternius mesh: recolor short bob orange, suit to white top/grey trousers, boots to trainers/sneakers; decimate + downsize textures to keep the zip small; reuse the existing Lady import/animation pipeline.

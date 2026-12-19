@@ -2,6 +2,7 @@
 
 #include "McpShowcaseCharacter.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimSequence.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -14,7 +15,7 @@
 
 AMcpShowcaseCharacter::AMcpShowcaseCharacter()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
 
 	bUseControllerRotationPitch = false;
 	bUseControllerRotationYaw = false;
@@ -24,7 +25,7 @@ AMcpShowcaseCharacter::AMcpShowcaseCharacter()
 
 	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
 	{
-		// Turn the mannequin toward the movement direction while WASD stays camera-yaw relative.
+		// Turn the character toward the movement direction while WASD stays camera-yaw relative.
 		Movement->bOrientRotationToMovement = true;
 		Movement->RotationRate = FRotator(0.0f, 500.0f, 0.0f);
 		Movement->MaxWalkSpeed = 500.0f;
@@ -32,60 +33,57 @@ AMcpShowcaseCharacter::AMcpShowcaseCharacter()
 		Movement->AirControl = 0.35f;
 	}
 
-	// Real Unreal Quinn mannequin visual (cooked from Content/Characters/Mannequins) with the
-	// judge outfit material instances (orange hair, white t-shirt, grey trousers, trainers)
-	// and the unarmed idle/walk/run animation blueprint. Setup is render-independent and safe under -nullrhi.
+	// CC0 Grab3D "Business Woman" Lady visual (cooked from Content/Characters/Lady): 30k-tri
+	// rigged mesh with a luminance-preserving texture recolor (orange bob hair, white top,
+	// grey trousers, white trainers with dark soles) and its own Idle/Walk/Run/Jump animation
+	// sequences. Setup is render-independent and safe under -nullrhi.
 	if (USkeletalMeshComponent* CharacterMesh = GetMesh())
 	{
-		CharacterMesh->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, -90.0f), FRotator(0.0f, -90.0f, 0.0f));
+		// SK_Lady is 170 cm tall and faces +Y in mesh space, matching the old Quinn mesh yaw.
+		CharacterMesh->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, -95.3f), FRotator(0.0f, -90.0f, 0.0f));
 		CharacterMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
-		static ConstructorHelpers::FObjectFinder<USkeletalMesh> QuinnFinder(
-			TEXT("/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple.SKM_Quinn_Simple"));
-		if (QuinnFinder.Succeeded())
+		static ConstructorHelpers::FObjectFinder<USkeletalMesh> LadyFinder(
+			TEXT("/Game/Characters/Lady/SK_Lady.SK_Lady"));
+		if (LadyFinder.Succeeded())
 		{
-			CharacterMesh->SetSkeletalMeshAsset(QuinnFinder.Object);
+			CharacterMesh->SetSkeletalMeshAsset(LadyFinder.Object);
 		}
 		else
 		{
-			UE_LOG(LogTemp, Warning, TEXT("MCP SHOWCASE: /Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple unavailable; character has no mannequin mesh."));
+			UE_LOG(LogTemp, Warning, TEXT("MCP SHOWCASE: /Game/Characters/Lady/SK_Lady unavailable; character has no Lady mesh."));
 		}
 
-		// SKM_Quinn_Simple has two material slots with separate diffuse atlases; both judge
-		// instances inherit their normal/MRA maps from the stock Quinn material instances.
-		static ConstructorHelpers::FObjectFinder<UMaterialInterface> JudgeMaterial01Finder(
-			TEXT("/Game/Characters/Mannequins/Materials/Quinn/MI_Quinn_Judge_01.MI_Quinn_Judge_01"));
-		if (JudgeMaterial01Finder.Succeeded())
+		static ConstructorHelpers::FObjectFinder<UAnimSequence> IdleFinder(
+			TEXT("/Game/Characters/Lady/A_Lady_Idle.A_Lady_Idle"));
+		if (IdleFinder.Succeeded())
 		{
-			CharacterMesh->SetMaterial(0, JudgeMaterial01Finder.Object);
+			IdleAnimation = IdleFinder.Object;
 		}
-		else
+		static ConstructorHelpers::FObjectFinder<UAnimSequence> WalkFinder(
+			TEXT("/Game/Characters/Lady/A_Lady_Walk.A_Lady_Walk"));
+		if (WalkFinder.Succeeded())
 		{
-			UE_LOG(LogTemp, Warning, TEXT("MCP SHOWCASE: /Game/Characters/Mannequins/Materials/Quinn/MI_Quinn_Judge_01 unavailable; using default slot 0 material."));
+			WalkAnimation = WalkFinder.Object;
+		}
+		static ConstructorHelpers::FObjectFinder<UAnimSequence> RunFinder(
+			TEXT("/Game/Characters/Lady/A_Lady_Run.A_Lady_Run"));
+		if (RunFinder.Succeeded())
+		{
+			RunAnimation = RunFinder.Object;
+		}
+		static ConstructorHelpers::FObjectFinder<UAnimSequence> JumpFinder(
+			TEXT("/Game/Characters/Lady/A_Lady_Jump.A_Lady_Jump"));
+		if (JumpFinder.Succeeded())
+		{
+			JumpAnimation = JumpFinder.Object;
 		}
 
-		static ConstructorHelpers::FObjectFinder<UMaterialInterface> JudgeMaterial02Finder(
-			TEXT("/Game/Characters/Mannequins/Materials/Quinn/MI_Quinn_Judge_02.MI_Quinn_Judge_02"));
-		if (JudgeMaterial02Finder.Succeeded())
+		if (!IdleAnimation || !WalkAnimation || !RunAnimation || !JumpAnimation)
 		{
-			CharacterMesh->SetMaterial(1, JudgeMaterial02Finder.Object);
+			UE_LOG(LogTemp, Warning, TEXT("MCP SHOWCASE: one or more Lady animation sequences are unavailable."));
 		}
-		else
-		{
-			UE_LOG(LogTemp, Warning, TEXT("MCP SHOWCASE: /Game/Characters/Mannequins/Materials/Quinn/MI_Quinn_Judge_02 unavailable; using default slot 1 material."));
-		}
-
-		static ConstructorHelpers::FClassFinder<UAnimInstance> AnimClassFinder(
-			TEXT("/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed"));
-		if (AnimClassFinder.Succeeded() && AnimClassFinder.Class)
-		{
-			CharacterMesh->SetAnimationMode(EAnimationMode::AnimationBlueprint);
-			CharacterMesh->SetAnimInstanceClass(AnimClassFinder.Class);
-		}
-		else
-		{
-			UE_LOG(LogTemp, Warning, TEXT("MCP SHOWCASE: /Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed unavailable; character has no animation blueprint."));
-		}
+		CharacterMesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
 	}
 
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
@@ -98,6 +96,54 @@ AMcpShowcaseCharacter::AMcpShowcaseCharacter()
 	FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
 	FollowCamera->bUsePawnControlRotation = false;
+}
+
+void AMcpShowcaseCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+	UpdateLocomotionAnimation();
+}
+
+void AMcpShowcaseCharacter::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	UpdateLocomotionAnimation();
+}
+
+void AMcpShowcaseCharacter::UpdateLocomotionAnimation()
+{
+	USkeletalMeshComponent* CharacterMesh = GetMesh();
+	if (!CharacterMesh)
+	{
+		return;
+	}
+
+	UAnimSequence* Desired = IdleAnimation.Get();
+	if (const UCharacterMovementComponent* Movement = GetCharacterMovement())
+	{
+		if (Movement->IsFalling())
+		{
+			Desired = JumpAnimation ? JumpAnimation.Get() : Desired;
+		}
+		else
+		{
+			const float Speed = GetVelocity().Size2D();
+			if (Speed > 350.0f && RunAnimation)
+			{
+				Desired = RunAnimation.Get();
+			}
+			else if (Speed > 10.0f && WalkAnimation)
+			{
+				Desired = WalkAnimation.Get();
+			}
+		}
+	}
+
+	if (Desired && Desired != CurrentAnimation)
+	{
+		CurrentAnimation = Desired;
+		CharacterMesh->PlayAnimation(Desired, true);
+	}
 }
 
 void AMcpShowcaseCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)

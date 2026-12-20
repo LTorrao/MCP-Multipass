@@ -30,6 +30,10 @@ Source/
 
 The default game mode (`Config/DefaultEngine.ini` -> `GlobalDefaultGameMode=/Script/UnrealSample.McpSampleGameMode`) spawns `AMcpNewsFeedActor`, sets `AMcpNewsFeedHUD` as the HUD, and spawns the code-generated showcase scene (`AMcpShowcaseEnvironment`) plus the walkable `AMcpShowcaseCharacter` pawn, so the news feed appears in any map without level setup.
 
+## Windowed mode
+
+`Config/DefaultGameUserSettings.ini` starts the sample in a 1280x720 window (`FullscreenMode=2`; `0` fullscreen, `1` borderless windowed, `2` windowed). Command-line flags override it: `UnrealSample.exe -windowed -ResX=1280 -ResY=720`. In game, Alt+Enter or F11 toggles fullscreen, and `r.SetRes 1280x720w` in the console (`~`) switches to windowed. A saved user override in `Saved/Config/Windows/GameUserSettings.ini` (packaged) or `Saved/Config/WindowsEditor/GameUserSettings.ini` (editor) takes precedence over the default — delete it to fall back to the project default.
+
 ## Build
 
 Requires Unreal Engine 5.9 (`X:/UnrealEngine-5.9.0-preview-1` on this machine). From a normal terminal:

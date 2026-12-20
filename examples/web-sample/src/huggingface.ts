@@ -21,6 +21,7 @@ export interface PaperSummary {
 export interface HuggingFaceHomeState {
   configured: boolean;
   papers: PaperSummary[];
+  source?: "trending";
   error?: string;
 }
 
@@ -78,18 +79,21 @@ function contentText(result: unknown): string {
  * structuredContent (results[].result.entries); falls back to parsing the
  * markdown table rows in the text content.
  */
-export function parseHuggingFaceEntries(result: unknown): PaperSummary[] {
+function readPaperFeed(result: unknown): { papers: PaperSummary[]; explicitlyEmpty: boolean } {
   const record = typeof result === "object" && result !== null ? (result as Record<string, unknown>) : {};
   const structured = record.structuredContent as Record<string, unknown> | undefined;
   const results = Array.isArray(structured?.results) ? (structured.results as Array<Record<string, unknown>>) : [];
   for (const operation of results) {
     const opResult =
-      typeof operation.result === "object" && operation.result !== null
+      typeof operation?.result === "object" && operation.result !== null
         ? (operation.result as Record<string, unknown>)
         : null;
     const entries = Array.isArray(opResult?.entries) ? opResult.entries : null;
     if (entries) {
-      return entries.map((entry) => normalizePaper(entry)).filter((paper) => paper.title.length > 0);
+      return {
+        papers: entries.map((entry) => normalizePaper(entry)).filter((paper) => paper.title.length > 0),
+        explicitlyEmpty: results.length === 1 && operation.status === "success" && entries.length === 0,
+      };
     }
   }
   const papers: PaperSummary[] = [];
@@ -111,7 +115,11 @@ export function parseHuggingFaceEntries(result: unknown): PaperSummary[] {
       summary: "",
     });
   }
-  return papers;
+  return { papers, explicitlyEmpty: false };
+}
+
+export function parseHuggingFaceEntries(result: unknown): PaperSummary[] {
+  return readPaperFeed(result).papers;
 }
 
 /**
@@ -144,26 +152,27 @@ async function ensureHuggingFaceConnection(host: BlogHost): Promise<string> {
   return connectionId;
 }
 
-/**
- * Loads the top 30 daily papers from the hosted Hugging Face MCP server through
- * the generic hf_fs filesystem tool. Failures render as a home-page notice.
- */
+async function listPapers(host: BlogHost, connectionId: string, uri: string) {
+  const result = await host.multipass.tools.call(connectionId, "hf_fs", {
+    operations: [{ cmd: "ls", args: [uri, "--limit", String(HUGGINGFACE_PAPERS_LIMIT)] }],
+  });
+  if (result.isError) {
+    throw new Error("hf_fs returned an error result");
+  }
+  return readPaperFeed(result);
+}
+
+/** Loads up to three daily papers over MCP, using trending only for an explicitly empty daily feed. */
 export async function loadHuggingFacePapers(host: BlogHost): Promise<HuggingFaceHomeState> {
   try {
     const connectionId = await ensureHuggingFaceConnection(host);
-    const result = await host.multipass.tools.call(connectionId, "hf_fs", {
-      operations: [
-        {
-          cmd: "ls",
-          args: ["hf://papers/daily/latest", "--limit", String(HUGGINGFACE_PAPERS_LIMIT)],
-        },
-      ],
-    });
-    if (result.isError) {
-      throw new Error("hf_fs returned an error result");
+    const daily = await listPapers(host, connectionId, "hf://papers/daily/latest");
+    if (daily.explicitlyEmpty) {
+      const trending = await listPapers(host, connectionId, "hf://papers/trending");
+      const papers = trending.papers.slice(0, HUGGINGFACE_PAPERS_LIMIT);
+      if (papers.length > 0) return { configured: true, papers, source: "trending" };
     }
-    const papers = parseHuggingFaceEntries(result).slice(0, HUGGINGFACE_PAPERS_LIMIT);
-    return { configured: true, papers };
+    return { configured: true, papers: daily.papers.slice(0, HUGGINGFACE_PAPERS_LIMIT) };
   } catch {
     return {
       configured: true,

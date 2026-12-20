@@ -447,6 +447,9 @@ export function renderHuggingFacePapersSection(papers: HuggingFaceHomeState): st
   const error = papers.error
     ? `\n        <p class="notice">Top papers are unavailable (${escapeHtml(papers.error)}).</p>`
     : "";
+  const hint = papers.source === "trending" && papers.papers.length > 0
+    ? `\n        <p class="hint">Daily Papers is empty right now. Showing trending papers instead.</p>`
+    : "";
   const items =
     papers.papers.length === 0
       ? papers.error
@@ -470,7 +473,7 @@ export function renderHuggingFacePapersSection(papers: HuggingFaceHomeState): st
         </ol>`;
   return `<section class="papers-section" id="huggingface-section" aria-label="Hugging Face papers">
         <h2>Top 3 papers on Hugging Face</h2>
-        <p class="hint">Loaded over MCP from the hosted Hugging Face MCP server (no local process).</p>${error}${items}
+        <p class="hint">Loaded over MCP from the hosted Hugging Face MCP server (no local process).</p>${hint}${error}${items}
       </section>`;
 }
 

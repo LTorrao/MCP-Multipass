@@ -17,7 +17,18 @@ interface WebSample {
 interface FakeHuggingFaceServer {
   baseUrl: string;
   calls: Array<{ name: string; arguments: Record<string, unknown> }>;
+  initializations: number;
   stop: () => Promise<void>;
+}
+
+const DAILY = "hf://papers/daily/latest";
+const TRENDING = "hf://papers/trending";
+const TRENDING_HINT = "Daily Papers is empty right now. Showing trending papers instead.";
+const EMPTY_HINT = "No papers returned right now.";
+const UNAVAILABLE_NOTICE = "Top papers are unavailable (Hugging Face MCP is unavailable right now. Try again in a moment.).";
+
+function paperCalls(...uris: string[]): FakeHuggingFaceServer["calls"] {
+  return uris.map((uri) => ({ name: "hf_fs", arguments: { operations: [{ cmd: "ls", args: [uri, "--limit", "3"] }] } }));
 }
 
 const PAPER_COUNT = 10;
@@ -41,9 +52,12 @@ const PAPERS = Array.from({ length: PAPER_COUNT }, (_, index) => {
  * that requires the `mcp-session-id` header returned by `initialize` on every
  * later call, and serves `hf_fs` with structuredContent like the real server.
  */
-async function startFakeHuggingFaceServer(): Promise<FakeHuggingFaceServer> {
-  const calls: Array<{ name: string; arguments: Record<string, unknown> }> = [];
+async function startFakeHuggingFaceServer(
+  feeds: Record<string, unknown[] | Record<string, unknown>> = { [DAILY]: PAPERS },
+): Promise<FakeHuggingFaceServer> {
+  const calls: FakeHuggingFaceServer["calls"] = [];
   const sessionId = "hf-test-session-id";
+  let initializations = 0;
   let baseUrl = "";
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", baseUrl || "http://127.0.0.1");
@@ -84,6 +98,7 @@ async function startFakeHuggingFaceServer(): Promise<FakeHuggingFaceServer> {
     const id = message.id;
     let payload: Record<string, unknown>;
     if (method === "initialize") {
+      initializations++;
       payload = {
         jsonrpc: "2.0",
         id,
@@ -133,18 +148,17 @@ async function startFakeHuggingFaceServer(): Promise<FakeHuggingFaceServer> {
         const operations = Array.isArray(args.operations) ? (args.operations as Array<Record<string, unknown>>) : [];
         const first = operations[0] ?? {};
         const operationArgs = Array.isArray(first.args) ? first.args.map(String) : [];
-        const limitFlag = operationArgs.indexOf("--limit");
-        const limit = limitFlag >= 0 ? Number(operationArgs[limitFlag + 1]) : 20;
-        const entries = PAPERS.slice(0, Number.isFinite(limit) && limit > 0 ? limit : 20);
+        const uri = operationArgs[0] ?? "";
+        const feed = feeds[uri] ?? { isError: true };
         payload = {
           jsonrpc: "2.0",
           id,
-          result: {
-            content: [{ type: "text", text: `## Operation 1\n\n# hf_fs ls\n\nURI: \`${String(operationArgs[0] ?? "")}\`` }],
+          result: Array.isArray(feed) ? {
+            content: [{ type: "text", text: `## Operation 1\n\n# hf_fs ls\n\nURI: \`${uri}\`` }],
             structuredContent: {
-              results: [{ index: 0, status: "success", result: { uri: String(operationArgs[0] ?? ""), op: "ls", entries } }],
+              results: [{ index: 0, status: "success", result: { uri, op: "ls", entries: feed } }],
             },
-          },
+          } : feed,
         };
       }
     } else {
@@ -166,6 +180,7 @@ async function startFakeHuggingFaceServer(): Promise<FakeHuggingFaceServer> {
   return {
     baseUrl,
     calls,
+    get initializations() { return initializations; },
     stop: async () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
@@ -176,6 +191,9 @@ async function startWebSample(vaultDir: string, env: Record<string, string> = {}
   return await startSpawnedServer(webSampleServerPath, {
     WEB_SAMPLE_DISABLE_DOTENV: "1",
     WEB_SAMPLE_VAULT_DIR: vaultDir,
+    WEB_SAMPLE_START_LOCAL_SERVERS: "0",
+    LOCAL_MCP_URL: "",
+    BLUESKY_MCP_URL: `http://127.0.0.1:${await freePort()}/mcp`,
     ...env,
   });
 }
@@ -210,6 +228,12 @@ async function isListening(port: number): Promise<boolean> {
     socket.once("connect", () => finish(true));
     socket.once("error", () => finish(false));
   });
+}
+
+function papersSection(home: string): string {
+  const match = home.match(/<section\b[^>]*\bid="huggingface-section"[^>]*>[\s\S]*?<\/section>/);
+  assert.ok(match, "home should render the Hugging Face section");
+  return match[0];
 }
 
 test("default run starts no local servers, offers remote presets, and renders the top 3 Hugging Face papers over MCP", async () => {
@@ -249,25 +273,21 @@ test("default run starts no local servers, offers remote presets, and renders th
     const homeResponse = await fetch(`${web.baseUrl}/`);
     assert.equal(homeResponse.status, 200);
     const home = await homeResponse.text();
-    assert.match(home, /Top 3 papers on Hugging Face/i);
-    assert.match(home, /Top paper number 1 about MCP/);
-    assert.match(home, /Top paper number 3 about MCP/);
-    assert.doesNotMatch(home, /Top paper number 4 about MCP/);
-    assert.doesNotMatch(home, /Top paper number 31/);
-    assert.match(home, /href="https:\/\/huggingface\.co\/papers\/2612\.10001"/);
-    assert.match(home, /8 upvotes/);
+    const papers = papersSection(home);
+    assert.match(papers, /Top 3 papers on Hugging Face/i);
+    assert.match(papers, /Top paper number 1 about MCP/);
+    assert.match(papers, /Top paper number 3 about MCP/);
+    assert.doesNotMatch(papers, /Top paper number 4 about MCP/);
+    assert.match(papers, /href="https:\/\/huggingface\.co\/papers\/2612\.10001"/);
+    assert.match(papers, /8 upvotes/);
     assert.ok(
-      home.indexOf("Top paper number 1 about MCP") < home.indexOf("Top paper number 3 about MCP"),
+      papers.indexOf("Top paper number 1 about MCP") < papers.indexOf("Top paper number 3 about MCP"),
       "papers should render in server order (highest upvotes first)",
     );
+    assert.ok(!papers.includes(TRENDING_HINT));
     assert.doesNotMatch(home, /Sign in with Mastodon/);
     assert.doesNotMatch(home, /gmail-section/);
-
-    const hfCall = hf.calls.find((call) => call.name === "hf_fs");
-    assert.ok(hfCall, "home should call hf_fs over MCP");
-    assert.deepEqual(hfCall.arguments, {
-      operations: [{ cmd: "ls", args: ["hf://papers/daily/latest", "--limit", "3"] }],
-    });
+    assert.deepEqual(hf.calls, paperCalls(DAILY));
 
     const mastodonConnect = await postJson(`${web.baseUrl}/api/connections`, { profile: "mastodon" });
     assert.equal(mastodonConnect.status, 400);
@@ -319,6 +339,46 @@ test("WEB_SAMPLE_START_LOCAL_SERVERS=1 opts back into the local example servers 
   }
 });
 
+const TRENDING_PAPERS = PAPERS.slice(0, 4).map((paper, index) => ({ ...paper, title: `Trending paper ${index + 1}` }));
+
+for (const scenario of [
+  { name: "shows up to 3 trending papers with a hint when daily entries are empty", daily: [], trending: TRENDING_PAPERS, calls: paperCalls(DAILY, TRENDING), notice: TRENDING_HINT },
+  { name: "keeps the empty message when both feeds are empty", daily: [], trending: [], calls: paperCalls(DAILY, TRENDING), notice: EMPTY_HINT },
+  { name: "does not fall back for an unrecognized daily payload", daily: { content: [{ type: "text", text: "No papers found" }] }, trending: TRENDING_PAPERS, calls: paperCalls(DAILY), notice: EMPTY_HINT },
+  { name: "does not fall back when daily entries are nonempty but untitled", daily: [{ type: "paper" }], trending: TRENDING_PAPERS, calls: paperCalls(DAILY), notice: EMPTY_HINT },
+  { name: "does not fall back after an hf_fs tool error", daily: { isError: true, structuredContent: { results: [{ index: 0, status: "success", result: { uri: DAILY, op: "ls", entries: [] } }] } }, trending: TRENDING_PAPERS, calls: paperCalls(DAILY), notice: UNAVAILABLE_NOTICE },
+  { name: "does not fall back after an hf_fs operation error", daily: { structuredContent: { results: [{ index: 0, status: "error", result: { uri: DAILY, op: "ls", entries: [] } }] } }, trending: TRENDING_PAPERS, calls: paperCalls(DAILY), notice: EMPTY_HINT },
+]) {
+  test(`Hugging Face ${scenario.name}`, async () => {
+    const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-hf-"));
+    const hf = await startFakeHuggingFaceServer({ [DAILY]: scenario.daily, [TRENDING]: scenario.trending });
+    let web: WebSample | null = null;
+    try {
+      web = await startWebSample(join(dir, "vault"), { HF_MCP_URL: `${hf.baseUrl}/mcp` });
+      const response = await fetch(`${web.baseUrl}/`);
+      assert.equal(response.status, 200);
+      const papers = papersSection(await response.text());
+      assert.deepEqual(hf.calls, scenario.calls);
+      assert.equal(hf.initializations, 1);
+      for (const notice of [TRENDING_HINT, EMPTY_HINT, UNAVAILABLE_NOTICE]) {
+        const style = notice === UNAVAILABLE_NOTICE ? "notice" : "hint";
+        assert.equal(papers.includes(`<p class="${style}">${notice}</p>`), notice === scenario.notice, notice);
+      }
+      if (scenario.notice === TRENDING_HINT) {
+        assert.deepEqual([...papers.matchAll(/>(Trending paper \d+)<\/a>/g)].map((match) => match[1]), [
+          "Trending paper 1", "Trending paper 2", "Trending paper 3",
+        ]);
+      } else {
+        assert.doesNotMatch(papers, /class="paper-list"/);
+      }
+    } finally {
+      if (web) await web.stop();
+      await hf.stop();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+}
+
 test("default home still renders when the Hugging Face MCP server is unreachable", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mcp-multipass-web-hf-down-"));
   const deadPort = await freePort();
@@ -336,9 +396,10 @@ test("default home still renders when the Hugging Face MCP server is unreachable
     });
     const homeResponse = await fetch(`${web.baseUrl}/`);
     assert.equal(homeResponse.status, 200);
-    const home = await homeResponse.text();
-    assert.match(home, /Top 3 papers on Hugging Face/i);
-    assert.match(home, /unavailable/i);
+    const papers = papersSection(await homeResponse.text());
+    assert.match(papers, /Top 3 papers on Hugging Face/i);
+    assert.ok(papers.includes(UNAVAILABLE_NOTICE));
+    assert.ok(!papers.includes(TRENDING_HINT));
   } finally {
     if (web) await web.stop();
     await rm(dir, { recursive: true, force: true });

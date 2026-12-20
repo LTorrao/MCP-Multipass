@@ -52,6 +52,12 @@ function digestId(id: string): string {
   return createHash("sha256").update(id).digest("hex");
 }
 
+/** Resolves the SHA-256 judge-session digest of a request's cookie: undefined without a cookie, null when malformed. */
+export function judgeSessionDigest(request: Request): string | undefined | null {
+  const id = readSessionId(request.headers.get("Cookie"));
+  return id === undefined || id === null ? id : digestId(id);
+}
+
 function sessionCookie(value: string, maxAge: number): string {
   return `${cookieName}=${value}; Max-Age=${maxAge}${cookieAttributes}`;
 }

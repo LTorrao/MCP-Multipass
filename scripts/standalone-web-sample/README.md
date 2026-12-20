@@ -12,7 +12,7 @@ The macOS previews are **not notarized**; macOS Gatekeeper may block them. Execu
 
 ## Workflow
 
-Run **Actions → Standalone web sample → Run workflow** (`.github/workflows/macos-web-sample.yml`). Node 24 jobs run on `windows-2022`, `macos-15`, and `macos-15-intel`. Each job smoke-tests a fresh extraction of its zip, then uploads it as `web-sample-windows-x64`, `web-sample-macos-arm64`, or `web-sample-macos-x64`. The workflow does not modify releases. Release publication is separate and manual.
+Run **Actions → Standalone web sample → Run workflow** (`.github/workflows/macos-web-sample.yml`). Node 24 jobs run on `windows-2022`, `macos-15`, and `macos-15-intel`. Each job smoke-tests a fresh extraction of its zip, then uploads it as `web-sample-windows-x64`, `web-sample-macos-arm64`, or `web-sample-macos-x64`. Leave `release_tag` blank for an artifact-only run. With an existing `release_tag`, the workflow attaches the two labeled macOS previews only after all three smoke jobs pass. Select `replace_assets` explicitly to overwrite matching files. Windows publication is separate and manual.
 
 ## macOS build
 

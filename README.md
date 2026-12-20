@@ -58,7 +58,7 @@ The all-in-one bundle also contains `Start-WebSample.bat`, `Start-WpfRepos.bat`,
 
 Choose `MCP-Multipass-WebSample-macOS-arm64.zip` for Apple Silicon or `MCP-Multipass-WebSample-macOS-x64.zip` for Intel. These previews are **not notarized** and macOS Gatekeeper may block them. If macOS allows the preview to run, extract the zip and double-click `WebSample.command`. No Node.js installation is needed: Apple Silicon uses a single-file `WebSample` executable, and Intel ships a bundled Node runtime because Node single-executable apps crash at startup on Intel macOS (upstream `nodejs/node#62893`). The WPF desktop app and the Unreal game remain Windows-only.
 
-The **Standalone web sample** workflow (`.github/workflows/macos-web-sample.yml`) builds Windows x64 and both macOS previews. It smoke-tests the extracted zips and uploads workflow artifacts only; release publishing is separate.
+The **Standalone web sample** workflow (`.github/workflows/macos-web-sample.yml`) builds Windows x64 and both macOS previews. It smoke-tests the extracted zips before uploading artifacts. Supply `release_tag` to attach the two macOS previews to an existing release; replacement requires `replace_assets`.
 
 ### TypeScript web sample — proves all six criteria
 

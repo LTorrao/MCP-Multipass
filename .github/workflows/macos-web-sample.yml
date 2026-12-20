@@ -2,6 +2,15 @@ name: Standalone web sample
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag for optional macOS preview upload
+        required: false
+        type: string
+      replace_assets:
+        description: Explicitly replace existing macOS assets for that tag
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -72,3 +81,28 @@ jobs:
           name: ${{ matrix.artifact }}
           path: dist/${{ matrix.zip }}
           if-no-files-found: error
+
+  publish-macos:
+    if: inputs.release_tag != ''
+    needs: build-web-sample
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: web-sample-macos-*
+          path: previews
+          merge-multiple: true
+      - name: Attach verified, unnotarized macOS previews
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          REPLACE_ASSETS: ${{ inputs.replace_assets }}
+        run: |
+          args=()
+          if [[ "$REPLACE_ASSETS" == true ]]; then args+=(--clobber); fi
+          gh release upload "${args[@]}" -- "$RELEASE_TAG" \
+            'previews/MCP-Multipass-WebSample-macOS-arm64.zip#Apple Silicon web sample (unnotarized preview)' \
+            'previews/MCP-Multipass-WebSample-macOS-x64.zip#Intel Mac web sample (unnotarized preview)'

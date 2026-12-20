@@ -27,6 +27,7 @@ T1 | S1, S3 | done | Establish and verify the hosted browser-session boundary wi
 T2 | S1, S2, S3 | done | Bind GitHub repositories and Stack Overflow MCP search to each judge; test ownership and sign-out with isolated accounts or fixtures | commit: 7c56c82
 T3 | S1, S2, S3 | verification | Validate production-compatible HTTPS authorization, storage and two-browser behavior before asking to publish | commit: pending
 T4 | S4, S1, S2, S3 | done | Implement browser-held-token stateless hosted handler (GitHub device start/poll, per-request GitHub repos and Stack Overflow MCP search via bearer token) plus Vercel function entrypoint; test offline with fake providers | commit: 659dc67
+T5 | S1, S2, S4 | hosted user front-end | Add a neutral hosted user page (GitHub device sign-in, repos, Stack Overflow search with browser-held tokens) served at the deployment root, plus stateless Stack Overflow token-acquisition endpoint with offline fake-provider tests; keep the local app page unchanged | commit: pending
 
 ## Log
 

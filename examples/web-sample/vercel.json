@@ -17,5 +17,5 @@
       "destination": "/api/user/[...path]"
     }
   ],
-  "buildCommand": "npx --yes esbuild src/vercel/entry.ts --bundle --platform=node --format=esm --target=node22 --outfile='api/user/[...path].js'"
+  "buildCommand": "mkdir -p api/user && npx --yes esbuild src/vercel/entry.ts --bundle --platform=node --format=esm --target=node22 --outfile='api/user/[...path].js'"
 }

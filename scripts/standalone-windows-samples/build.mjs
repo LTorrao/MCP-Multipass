@@ -45,10 +45,10 @@ The WebSample and WpfRepos folders contain their own README.txt files; see the r
 `;
 
 const LAUNCHERS = {
-  "Start-All-Samples.bat": `@echo off\r\ncd /d "%~dp0"\r\nstart "" "WebSample\\WebSample.exe"\r\nstart "" "WpfRepos\\WpfRepos.exe"\r\nstart "" "UnrealSample\\Windows\\UnrealSample.exe"\r\n`,
+  "Start-All-Samples.bat": `@echo off\r\ncd /d "%~dp0"\r\nstart "" "WebSample\\WebSample.exe"\r\nstart "" "WpfRepos\\WpfRepos.exe"\r\nstart "" "UnrealSample\\Windows\\UnrealSample.exe" -windowed -ResX=1280 -ResY=720\r\n`,
   "Start-WebSample.bat": `@echo off\r\ncd /d "%~dp0"\r\nstart "" "WebSample\\WebSample.exe"\r\n`,
   "Start-WpfRepos.bat": `@echo off\r\ncd /d "%~dp0"\r\nstart "" "WpfRepos\\WpfRepos.exe"\r\n`,
-  "Start-UnrealSample.bat": `@echo off\r\ncd /d "%~dp0"\r\nstart "" "UnrealSample\\Windows\\UnrealSample.exe"\r\n`,
+  "Start-UnrealSample.bat": `@echo off\r\ncd /d "%~dp0"\r\nstart "" "UnrealSample\\Windows\\UnrealSample.exe" -windowed -ResX=1280 -ResY=720\r\n`,
 };
 
 function run(command, args, options = {}) {

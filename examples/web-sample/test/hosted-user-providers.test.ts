@@ -8,11 +8,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TokenVault } from "../../../packages/token-vault/src/index.ts";
 import { oauthFixturePath, startSpawnedServer } from "../scripts/fixtures.ts";
-import { createHostedJudgeHandler, judgeProviderScope } from "../src/hosted/judge.ts";
+import { createHostedUserHandler, userProviderScope } from "../src/hosted/user.ts";
 import type { HostedSessionStore } from "../src/hosted/session.ts";
 
-const origin = "https://judges.example.test";
-const cookieName = "__Host-judge-session";
+const origin = "https://users.example.test";
+const cookieName = "__Host-user-session";
 const lifetimeMs = 30 * 60 * 1000;
 
 interface SessionFixture {
@@ -54,8 +54,8 @@ function request(method: string, path: string, options: RequestOptions = {}): Re
   return new Request(options.url ?? `${origin}${path}`, { method, headers });
 }
 
-function judgeHandler(fixture: SessionFixture, env: Record<string, string>, vaultDir: string) {
-  return createHostedJudgeHandler({
+function userHandler(fixture: SessionFixture, env: Record<string, string>, vaultDir: string) {
+  return createHostedUserHandler({
     origin,
     store: fixture.store,
     now: () => fixture.state.now,
@@ -65,11 +65,11 @@ function judgeHandler(fixture: SessionFixture, env: Record<string, string>, vaul
 }
 
 async function newSession(handler: (request: Request) => Promise<Response>): Promise<{ cookie: string; digest: string }> {
-  const response = await handler(request("POST", "/api/judge/session"));
+  const response = await handler(request("POST", "/api/user/session"));
   assert.equal(response.status, 201);
   const setCookie = response.headers.getSetCookie()[0] ?? "";
   const cookie = setCookie.split(";", 1)[0] ?? "";
-  assert.match(cookie, /^__Host-judge-session=[A-Za-z0-9_-]{43}$/);
+  assert.match(cookie, /^__Host-user-session=[A-Za-z0-9_-]{43}$/);
   const id = cookie.slice(cookieName.length + 1);
   return { cookie, digest: createHash("sha256").update(id).digest("hex") };
 }
@@ -134,7 +134,7 @@ interface FakeGithubOauth {
 /**
  * Fake GitHub OAuth server that issues a distinct device code per start
  * (`device-code-N`) and, once a code is granted, returns a per-code access
- * token so each judge signs in as a different GitHub identity.
+ * token so each user signs in as a different GitHub identity.
  */
 async function startFakeGithubOauth(): Promise<FakeGithubOauth> {
   let started = 0;
@@ -274,7 +274,7 @@ async function startFakeGithubMcp(): Promise<FakeGithubMcp> {
       const name = String(params.name ?? "");
       const args = (params.arguments ?? {}) as Record<string, unknown>;
       calls.push({ token, name, args });
-      const login = `judge-${token}`;
+      const login = `user-${token}`;
       if (name === "get_me") {
         payload = {
           jsonrpc: "2.0",
@@ -460,20 +460,20 @@ function githubEnv(oauthBaseUrl: string, mcpBaseUrl: string): Record<string, str
   };
 }
 
-test("GitHub device sign-in, tokens and cached repositories stay bound to one judge session", async () => {
+test("GitHub device sign-in, tokens and cached repositories stay bound to one user session", async () => {
   const oauth = await startFakeGithubOauth();
   const mcp = await startFakeGithubMcp();
   const fixture = sessionFixture();
   const vaultDir = await mkdtemp(join(tmpdir(), "web-sample-hosted-github-"));
-  const handler = judgeHandler(fixture, githubEnv(oauth.baseUrl, mcp.baseUrl), vaultDir);
+  const handler = userHandler(fixture, githubEnv(oauth.baseUrl, mcp.baseUrl), vaultDir);
   const vault = vaultFor(vaultDir);
   try {
     const a = await newSession(handler);
     const b = await newSession(handler);
     assert.notEqual(a.cookie, b.cookie);
 
-    // Judge A starts a device flow bound to A's session.
-    const signinA = await handler(request("POST", "/api/judge/github/signin", { cookie: a.cookie }));
+    // User A starts a device flow bound to A's session.
+    const signinA = await handler(request("POST", "/api/user/github/signin", { cookie: a.cookie }));
     const flowA = await body(signinA);
     assert.equal(signinA.status, 200);
     assert.equal(flowA.userCode, "CODE-1");
@@ -482,79 +482,79 @@ test("GitHub device sign-in, tokens and cached repositories stay bound to one ju
     assert.match(String(flowA.flowId), /^[A-Za-z0-9_-]{1,128}$/);
     assert.equal(oauth.deviceCodeRequests[0]?.get("scope"), "repo read:user offline_access");
 
-    // Judge B cannot poll A's in-flight flow, even with a valid session of its own.
+    // User B cannot poll A's in-flight flow, even with a valid session of its own.
     const foreignPoll = await handler(
-      request("POST", `/api/judge/github/signin/${encodeURIComponent(String(flowA.flowId))}`, { cookie: b.cookie }),
+      request("POST", `/api/user/github/signin/${encodeURIComponent(String(flowA.flowId))}`, { cookie: b.cookie }),
     );
     assert.equal(foreignPoll.status, 404);
     assert.deepEqual(await body(foreignPoll), { error: "flow_not_found" });
 
     const pending = await handler(
-      request("POST", `/api/judge/github/signin/${encodeURIComponent(String(flowA.flowId))}`, { cookie: a.cookie }),
+      request("POST", `/api/user/github/signin/${encodeURIComponent(String(flowA.flowId))}`, { cookie: a.cookie }),
     );
     assert.equal(pending.status, 200);
     assert.deepEqual(await body(pending), { status: "pending", intervalSeconds: 5 });
 
     oauth.grant("device-code-1");
     const approved = await handler(
-      request("POST", `/api/judge/github/signin/${encodeURIComponent(String(flowA.flowId))}`, { cookie: a.cookie }),
+      request("POST", `/api/user/github/signin/${encodeURIComponent(String(flowA.flowId))}`, { cookie: a.cookie }),
     );
     assert.equal(approved.status, 200);
     assert.deepEqual(await body(approved), { status: "success" });
 
-    // Tokens are stored under A's per-judge scope, never the global connection id.
-    assert.equal((await vault.getTokens(judgeProviderScope(a.digest, "github")))?.access_token, "github-token-device-code-1");
-    assert.equal(await vault.getTokens(judgeProviderScope(b.digest, "github")), null);
+    // Tokens are stored under A's per-user scope, never the global connection id.
+    assert.equal((await vault.getTokens(userProviderScope(a.digest, "github")))?.access_token, "github-token-device-code-1");
+    assert.equal(await vault.getTokens(userProviderScope(b.digest, "github")), null);
     assert.equal(await vault.getTokens("github"), null);
 
-    const reposA = await handler(request("GET", "/api/judge/github/repos", { cookie: a.cookie }));
+    const reposA = await handler(request("GET", "/api/user/github/repos", { cookie: a.cookie }));
     assert.equal(reposA.status, 200);
     const stateA = await body(reposA);
     assert.equal(stateA.connected, true);
     assert.equal(stateA.repositories.length, 1);
-    assert.equal(stateA.repositories[0].name, "judge-github-token-device-code-1/alpha-repo");
+    assert.equal(stateA.repositories[0].name, "user-github-token-device-code-1/alpha-repo");
 
-    // The result is cached per judge: a second load makes no new MCP calls.
-    const reposA2 = await handler(request("GET", "/api/judge/github/repos", { cookie: a.cookie }));
+    // The result is cached per user: a second load makes no new MCP calls.
+    const reposA2 = await handler(request("GET", "/api/user/github/repos", { cookie: a.cookie }));
     assert.deepEqual((await body(reposA2)).repositories, stateA.repositories);
     assert.equal(mcp.calls.filter((call) => call.name === "search_repositories" && call.token === "github-token-device-code-1").length, 1);
 
-    // Judge B is not signed in and sees no repositories.
-    const reposB = await handler(request("GET", "/api/judge/github/repos", { cookie: b.cookie }));
+    // User B is not signed in and sees no repositories.
+    const reposB = await handler(request("GET", "/api/user/github/repos", { cookie: b.cookie }));
     assert.equal(reposB.status, 200);
     assert.deepEqual(await body(reposB), { connected: false, repositories: [] });
 
-    // Judge B signs in as its own identity and sees only its own repositories.
-    const signinB = await handler(request("POST", "/api/judge/github/signin", { cookie: b.cookie }));
+    // User B signs in as its own identity and sees only its own repositories.
+    const signinB = await handler(request("POST", "/api/user/github/signin", { cookie: b.cookie }));
     const flowB = await body(signinB);
     assert.equal(flowB.userCode, "CODE-2");
     assert.notEqual(flowB.flowId, flowA.flowId);
     const pendingB = await handler(
-      request("POST", `/api/judge/github/signin/${encodeURIComponent(String(flowB.flowId))}`, { cookie: b.cookie }),
+      request("POST", `/api/user/github/signin/${encodeURIComponent(String(flowB.flowId))}`, { cookie: b.cookie }),
     );
     assert.deepEqual(await body(pendingB), { status: "pending", intervalSeconds: 5 });
     oauth.grant("device-code-2");
     const approvedB = await handler(
-      request("POST", `/api/judge/github/signin/${encodeURIComponent(String(flowB.flowId))}`, { cookie: b.cookie }),
+      request("POST", `/api/user/github/signin/${encodeURIComponent(String(flowB.flowId))}`, { cookie: b.cookie }),
     );
     assert.deepEqual(await body(approvedB), { status: "success" });
-    assert.equal((await vault.getTokens(judgeProviderScope(b.digest, "github")))?.access_token, "github-token-device-code-2");
+    assert.equal((await vault.getTokens(userProviderScope(b.digest, "github")))?.access_token, "github-token-device-code-2");
 
-    const reposB2 = await handler(request("GET", "/api/judge/github/repos", { cookie: b.cookie }));
+    const reposB2 = await handler(request("GET", "/api/user/github/repos", { cookie: b.cookie }));
     const stateB = await body(reposB2);
     assert.equal(stateB.connected, true);
     assert.equal(stateB.repositories.length, 1);
-    assert.equal(stateB.repositories[0].name, "judge-github-token-device-code-2/alpha-repo");
+    assert.equal(stateB.repositories[0].name, "user-github-token-device-code-2/alpha-repo");
     assert.equal(JSON.stringify(stateB).includes("device-code-1"), false);
 
     // A cannot poll B's flow either, and A's cached results stay A's own.
     const foreignPollA = await handler(
-      request("POST", `/api/judge/github/signin/${encodeURIComponent(String(flowB.flowId))}`, { cookie: a.cookie }),
+      request("POST", `/api/user/github/signin/${encodeURIComponent(String(flowB.flowId))}`, { cookie: a.cookie }),
     );
     assert.equal(foreignPollA.status, 404);
-    const reposA3 = await handler(request("GET", "/api/judge/github/repos", { cookie: a.cookie }));
+    const reposA3 = await handler(request("GET", "/api/user/github/repos", { cookie: a.cookie }));
     const stateA3 = await body(reposA3);
-    assert.equal(stateA3.repositories[0].name, "judge-github-token-device-code-1/alpha-repo");
+    assert.equal(stateA3.repositories[0].name, "user-github-token-device-code-1/alpha-repo");
     assert.equal(JSON.stringify(stateA3).includes("device-code-2"), false);
     assert.equal(mcp.calls.filter((call) => call.name === "search_repositories" && call.token === "github-token-device-code-1").length, 1);
   } finally {
@@ -564,12 +564,12 @@ test("GitHub device sign-in, tokens and cached repositories stay bound to one ju
   }
 });
 
-test("Stack Overflow signed-in MCP search stays bound to one judge session", async () => {
+test("Stack Overflow signed-in MCP search stays bound to one user session", async () => {
   const oauthFixture = await startSpawnedServer(oauthFixturePath);
   const so = await startFakeStackOverflowMcp(oauthFixture.baseUrl);
   const fixture = sessionFixture();
   const vaultDir = await mkdtemp(join(tmpdir(), "web-sample-hosted-stackoverflow-"));
-  const handler = judgeHandler(
+  const handler = userHandler(
     fixture,
     {
       STACKOVERFLOW_MCP_URL: `${so.baseUrl}/`,
@@ -582,17 +582,17 @@ test("Stack Overflow signed-in MCP search stays bound to one judge session", asy
     const a = await newSession(handler);
     const b = await newSession(handler);
 
-    // Judge A starts the signed-in Stack Overflow flow.
-    const signinA = await handler(request("POST", "/api/judge/stackoverflow/signin", { cookie: a.cookie }));
+    // User A starts the signed-in Stack Overflow flow.
+    const signinA = await handler(request("POST", "/api/user/stackoverflow/signin", { cookie: a.cookie }));
     assert.equal(signinA.status, 200);
     const startA = await body(signinA);
     assert.equal(startA.status, "authorization_required");
     assert.match(String(startA.authorizationUrl), new RegExp(`^${oauthFixture.baseUrl}/authorize`));
     assert.match(String(startA.attemptId), /^[A-Za-z0-9-]+$/);
 
-    // Judge B cannot observe A's authorization attempt.
+    // User B cannot observe A's authorization attempt.
     const foreignAttempt = await handler(
-      request("GET", `/api/judge/stackoverflow/signin/${encodeURIComponent(String(startA.attemptId))}`, { cookie: b.cookie }),
+      request("GET", `/api/user/stackoverflow/signin/${encodeURIComponent(String(startA.attemptId))}`, { cookie: b.cookie }),
     );
     assert.equal(foreignAttempt.status, 404);
     assert.deepEqual(await body(foreignAttempt), { error: "attempt_not_found" });
@@ -600,13 +600,13 @@ test("Stack Overflow signed-in MCP search stays bound to one judge session", asy
     await completeAuthorization(String(startA.authorizationUrl));
     await waitUntil(async () => {
       const status = await handler(
-        request("GET", `/api/judge/stackoverflow/signin/${encodeURIComponent(String(startA.attemptId))}`, { cookie: a.cookie }),
+        request("GET", `/api/user/stackoverflow/signin/${encodeURIComponent(String(startA.attemptId))}`, { cookie: a.cookie }),
       );
       return (await body(status)).status === "connected";
     });
 
-    // Judge A sees only the posts its own signed-in token returns, capped at 10.
-    const postsA = await handler(request("GET", "/api/judge/stackoverflow/posts", { cookie: a.cookie }));
+    // User A sees only the posts its own signed-in token returns, capped at 10.
+    const postsA = await handler(request("GET", "/api/user/stackoverflow/posts", { cookie: a.cookie }));
     assert.equal(postsA.status, 200);
     const stateA = await body(postsA);
     assert.equal(stateA.configured, true);
@@ -622,27 +622,27 @@ test("Stack Overflow signed-in MCP search stays bound to one judge session", asy
     assert.equal(so.searchArgs[0]?.args.limit, 10);
     assert.equal(so.searchArgs[0]?.args.order, "desc");
 
-    // Cached per judge: a second load makes no new so_search call.
-    const postsA2 = await handler(request("GET", "/api/judge/stackoverflow/posts", { cookie: a.cookie }));
+    // Cached per user: a second load makes no new so_search call.
+    const postsA2 = await handler(request("GET", "/api/user/stackoverflow/posts", { cookie: a.cookie }));
     assert.deepEqual((await body(postsA2)).posts, stateA.posts);
     assert.equal(so.searchArgs.length, 1);
 
-    // Judge B is not signed in and sees no posts.
-    const postsB = await handler(request("GET", "/api/judge/stackoverflow/posts", { cookie: b.cookie }));
+    // User B is not signed in and sees no posts.
+    const postsB = await handler(request("GET", "/api/user/stackoverflow/posts", { cookie: b.cookie }));
     assert.deepEqual(await body(postsB), { configured: true, connected: false, posts: [] });
 
-    // Judge B signs in with its own account and sees only its own results.
-    const signinB = await handler(request("POST", "/api/judge/stackoverflow/signin", { cookie: b.cookie }));
+    // User B signs in with its own account and sees only its own results.
+    const signinB = await handler(request("POST", "/api/user/stackoverflow/signin", { cookie: b.cookie }));
     const startB = await body(signinB);
     assert.equal(startB.status, "authorization_required");
     await completeAuthorization(String(startB.authorizationUrl));
     await waitUntil(async () => {
       const status = await handler(
-        request("GET", `/api/judge/stackoverflow/signin/${encodeURIComponent(String(startB.attemptId))}`, { cookie: b.cookie }),
+        request("GET", `/api/user/stackoverflow/signin/${encodeURIComponent(String(startB.attemptId))}`, { cookie: b.cookie }),
       );
       return (await body(status)).status === "connected";
     });
-    const postsB2 = await handler(request("GET", "/api/judge/stackoverflow/posts", { cookie: b.cookie }));
+    const postsB2 = await handler(request("GET", "/api/user/stackoverflow/posts", { cookie: b.cookie }));
     const stateB = await body(postsB2);
     assert.equal(stateB.connected, true);
     assert.equal(stateB.posts.length, 10);
@@ -654,17 +654,17 @@ test("Stack Overflow signed-in MCP search stays bound to one judge session", asy
     }
     assert.equal(JSON.stringify(stateB).includes(tokenA), false);
 
-    // Tokens are stored under per-judge scopes, never the global connection id.
-    const tokensA = await vault.getTokens(judgeProviderScope(a.digest, "stackoverflow"));
-    const tokensB = await vault.getTokens(judgeProviderScope(b.digest, "stackoverflow"));
+    // Tokens are stored under per-user scopes, never the global connection id.
+    const tokensA = await vault.getTokens(userProviderScope(a.digest, "stackoverflow"));
+    const tokensB = await vault.getTokens(userProviderScope(b.digest, "stackoverflow"));
     assert.ok(tokensA?.access_token);
     assert.ok(tokensB?.access_token);
     assert.notEqual(tokensA?.access_token, tokensB?.access_token);
     assert.equal(await vault.getTokens("stackoverflow"), null);
 
-    // Judge A cannot observe B's authorization attempt.
+    // User A cannot observe B's authorization attempt.
     const foreignAttemptA = await handler(
-      request("GET", `/api/judge/stackoverflow/signin/${encodeURIComponent(String(startB.attemptId))}`, { cookie: a.cookie }),
+      request("GET", `/api/user/stackoverflow/signin/${encodeURIComponent(String(startB.attemptId))}`, { cookie: a.cookie }),
     );
     assert.equal(foreignAttemptA.status, 404);
   } finally {
@@ -674,47 +674,47 @@ test("Stack Overflow signed-in MCP search stays bound to one judge session", asy
   }
 });
 
-test("sign-out clears the judge's session, provider tokens, flows and cached repositories", async () => {
+test("sign-out clears the user's session, provider tokens, flows and cached repositories", async () => {
   const oauth = await startFakeGithubOauth();
   const mcp = await startFakeGithubMcp();
   const fixture = sessionFixture();
   const vaultDir = await mkdtemp(join(tmpdir(), "web-sample-hosted-signout-"));
-  const handler = judgeHandler(fixture, githubEnv(oauth.baseUrl, mcp.baseUrl), vaultDir);
+  const handler = userHandler(fixture, githubEnv(oauth.baseUrl, mcp.baseUrl), vaultDir);
   const vault = vaultFor(vaultDir);
   try {
     const a = await newSession(handler);
-    const signinA = await handler(request("POST", "/api/judge/github/signin", { cookie: a.cookie }));
+    const signinA = await handler(request("POST", "/api/user/github/signin", { cookie: a.cookie }));
     const flowA = await body(signinA);
     oauth.grant("device-code-1");
     await handler(
-      request("POST", `/api/judge/github/signin/${encodeURIComponent(String(flowA.flowId))}`, { cookie: a.cookie }),
+      request("POST", `/api/user/github/signin/${encodeURIComponent(String(flowA.flowId))}`, { cookie: a.cookie }),
     );
-    const reposA = await handler(request("GET", "/api/judge/github/repos", { cookie: a.cookie }));
+    const reposA = await handler(request("GET", "/api/user/github/repos", { cookie: a.cookie }));
     assert.equal((await body(reposA)).connected, true);
-    assert.ok((await vault.getTokens(judgeProviderScope(a.digest, "github")))?.access_token);
-    await vault.setTokens(judgeProviderScope(a.digest, "stackoverflow"), {
+    assert.ok((await vault.getTokens(userProviderScope(a.digest, "github")))?.access_token);
+    await vault.setTokens(userProviderScope(a.digest, "stackoverflow"), {
       access_token: "stackoverflow-seeded-token",
       token_type: "Bearer",
       expires_in: 3600,
     });
 
     // Sign out: the session, provider grant and cached data all go away.
-    const signOut = await handler(request("DELETE", "/api/judge/session", { cookie: a.cookie }));
+    const signOut = await handler(request("DELETE", "/api/user/session", { cookie: a.cookie }));
     assert.equal(signOut.status, 200);
     assert.deepEqual(await body(signOut), { available: false });
     assert.equal(fixture.records.has(a.digest), false);
-    assert.equal(await vault.getTokens(judgeProviderScope(a.digest, "github")), null);
-    assert.equal(await vault.getTokens(judgeProviderScope(a.digest, "stackoverflow")), null);
+    assert.equal(await vault.getTokens(userProviderScope(a.digest, "github")), null);
+    assert.equal(await vault.getTokens(userProviderScope(a.digest, "stackoverflow")), null);
     assert.equal(await vault.getTokens("github"), null);
-    const afterSignOut = await handler(request("GET", "/api/judge/github/repos", { cookie: a.cookie }));
+    const afterSignOut = await handler(request("GET", "/api/user/github/repos", { cookie: a.cookie }));
     assert.equal(afterSignOut.status, 401);
     assert.deepEqual(await body(afterSignOut), { error: "session_required" });
 
     // A fresh session on the same handler starts completely clean.
     const c = await newSession(handler);
-    const reposC = await handler(request("GET", "/api/judge/github/repos", { cookie: c.cookie }));
+    const reposC = await handler(request("GET", "/api/user/github/repos", { cookie: c.cookie }));
     assert.deepEqual(await body(reposC), { connected: false, repositories: [] });
-    assert.equal(mcp.calls.length, 2); // only judge A's earlier get_me + search calls
+    assert.equal(mcp.calls.length, 2); // only user A's earlier get_me + search calls
   } finally {
     await oauth.stop();
     await mcp.stop();
@@ -722,34 +722,34 @@ test("sign-out clears the judge's session, provider tokens, flows and cached rep
   }
 });
 
-test("a GitHub poll completing after sign-out never restores the judge's provider grant", async () => {
+test("a GitHub poll completing after sign-out never restores the user's provider grant", async () => {
   const oauth = await startFakeGithubOauth();
   const mcp = await startFakeGithubMcp();
   const fixture = sessionFixture();
   const vaultDir = await mkdtemp(join(tmpdir(), "web-sample-hosted-inflight-"));
-  const handler = judgeHandler(fixture, githubEnv(oauth.baseUrl, mcp.baseUrl), vaultDir);
+  const handler = userHandler(fixture, githubEnv(oauth.baseUrl, mcp.baseUrl), vaultDir);
   const vault = vaultFor(vaultDir);
   try {
     const a = await newSession(handler);
-    const signinA = await handler(request("POST", "/api/judge/github/signin", { cookie: a.cookie }));
+    const signinA = await handler(request("POST", "/api/user/github/signin", { cookie: a.cookie }));
     const flowA = await body(signinA);
     oauth.grant("device-code-1");
     await handler(
-      request("POST", `/api/judge/github/signin/${encodeURIComponent(String(flowA.flowId))}`, { cookie: a.cookie }),
+      request("POST", `/api/user/github/signin/${encodeURIComponent(String(flowA.flowId))}`, { cookie: a.cookie }),
     );
-    await handler(request("GET", "/api/judge/github/repos", { cookie: a.cookie }));
+    await handler(request("GET", "/api/user/github/repos", { cookie: a.cookie }));
 
     // A second flow whose approval response is held in-flight across sign-out.
-    const signinA2 = await handler(request("POST", "/api/judge/github/signin", { cookie: a.cookie }));
+    const signinA2 = await handler(request("POST", "/api/user/github/signin", { cookie: a.cookie }));
     const flowA2 = await body(signinA2);
     oauth.grant("device-code-2");
     const hold = oauth.holdNextSuccess();
     const pollPromise = handler(
-      request("POST", `/api/judge/github/signin/${encodeURIComponent(String(flowA2.flowId))}`, { cookie: a.cookie }),
+      request("POST", `/api/user/github/signin/${encodeURIComponent(String(flowA2.flowId))}`, { cookie: a.cookie }),
     );
     await hold.reached;
 
-    const signOut = await handler(request("DELETE", "/api/judge/session", { cookie: a.cookie }));
+    const signOut = await handler(request("DELETE", "/api/user/session", { cookie: a.cookie }));
     assert.equal(signOut.status, 200);
     hold.release();
 
@@ -757,7 +757,7 @@ test("a GitHub poll completing after sign-out never restores the judge's provide
     assert.equal(poll.status, 401);
     assert.deepEqual(await body(poll), { error: "session_required" });
     // The in-flight success stored a token after cleanup; it must not survive.
-    await waitUntil(async () => (await vault.getTokens(judgeProviderScope(a.digest, "github"))) === null);
+    await waitUntil(async () => (await vault.getTokens(userProviderScope(a.digest, "github"))) === null);
     assert.equal(mcp.calls.some((call) => call.token === "github-token-device-code-2" && call.name === "search_repositories"), false);
   } finally {
     await oauth.stop();
@@ -766,12 +766,12 @@ test("a GitHub poll completing after sign-out never restores the judge's provide
   }
 });
 
-test("a Stack Overflow connect completing after sign-out never restores the judge's provider grant", async () => {
+test("a Stack Overflow connect completing after sign-out never restores the user's provider grant", async () => {
   const oauthFixture = await startSpawnedServer(oauthFixturePath);
   const so = await startFakeStackOverflowMcp(oauthFixture.baseUrl);
   const fixture = sessionFixture();
   const vaultDir = await mkdtemp(join(tmpdir(), "web-sample-hosted-so-inflight-"));
-  const handler = judgeHandler(
+  const handler = userHandler(
     fixture,
     {
       STACKOVERFLOW_MCP_URL: `${so.baseUrl}/`,
@@ -782,21 +782,21 @@ test("a Stack Overflow connect completing after sign-out never restores the judg
   const vault = vaultFor(vaultDir);
   try {
     const a = await newSession(handler);
-    const signinA = await handler(request("POST", "/api/judge/stackoverflow/signin", { cookie: a.cookie }));
+    const signinA = await handler(request("POST", "/api/user/stackoverflow/signin", { cookie: a.cookie }));
     const start = await body(signinA);
     assert.equal(start.status, "authorization_required");
 
     // Sign out while the authorization is still pending, then complete it late.
-    const signOut = await handler(request("DELETE", "/api/judge/session", { cookie: a.cookie }));
+    const signOut = await handler(request("DELETE", "/api/user/session", { cookie: a.cookie }));
     assert.equal(signOut.status, 200);
     await completeAuthorization(String(start.authorizationUrl));
 
     // The late connect initializes with a token, then the grant is removed again.
     await waitUntil(() => so.seenTokens.length >= 1);
-    await waitUntil(async () => (await vault.getTokens(judgeProviderScope(a.digest, "stackoverflow"))) === null);
+    await waitUntil(async () => (await vault.getTokens(userProviderScope(a.digest, "stackoverflow"))) === null);
 
     const attempt = await handler(
-      request("GET", `/api/judge/stackoverflow/signin/${encodeURIComponent(String(start.attemptId))}`, { cookie: a.cookie }),
+      request("GET", `/api/user/stackoverflow/signin/${encodeURIComponent(String(start.attemptId))}`, { cookie: a.cookie }),
     );
     assert.equal(attempt.status, 401);
     assert.deepEqual(await body(attempt), { error: "session_required" });
@@ -812,20 +812,20 @@ test("hosted provider endpoints require an exact-origin valid session and reject
   const mcp = await startFakeGithubMcp();
   const fixture = sessionFixture();
   const vaultDir = await mkdtemp(join(tmpdir(), "web-sample-hosted-guards-"));
-  const handler = judgeHandler(fixture, githubEnv(oauth.baseUrl, mcp.baseUrl), vaultDir);
+  const handler = userHandler(fixture, githubEnv(oauth.baseUrl, mcp.baseUrl), vaultDir);
   try {
-    // The session route keeps its T1 behavior through the hosted judge handler.
-    const anonymous = await handler(request("GET", "/api/judge/session"));
+    // The session route keeps its T1 behavior through the hosted user handler.
+    const anonymous = await handler(request("GET", "/api/user/session"));
     assert.equal(anonymous.status, 200);
     assert.deepEqual(await body(anonymous), { available: false });
 
     // Provider calls without a session cookie are rejected.
-    const noCookie = await handler(request("POST", "/api/judge/github/signin"));
+    const noCookie = await handler(request("POST", "/api/user/github/signin"));
     assert.equal(noCookie.status, 401);
     assert.deepEqual(await body(noCookie), { error: "session_required" });
 
     // Malformed cookies are rejected without touching the store.
-    const malformed = await handler(request("POST", "/api/judge/github/signin", { cookie: `${cookieName}=malformed` }));
+    const malformed = await handler(request("POST", "/api/user/github/signin", { cookie: `${cookieName}=malformed` }));
     assert.equal(malformed.status, 400);
     assert.deepEqual(await body(malformed), { error: "invalid_cookie" });
 
@@ -834,7 +834,7 @@ test("hosted provider endpoints require an exact-origin valid session and reject
     // State-changing provider calls require the exact browser origin.
     for (const browserOrigin of [null, "null", "https://other.example.test"] as Array<string | null>) {
       const badOrigin = await handler(
-        request("POST", "/api/judge/github/signin", { cookie: a.cookie, browserOrigin }),
+        request("POST", "/api/user/github/signin", { cookie: a.cookie, browserOrigin }),
       );
       assert.equal(badOrigin.status, 403);
       assert.deepEqual(await body(badOrigin), { error: "forbidden" });
@@ -842,47 +842,47 @@ test("hosted provider endpoints require an exact-origin valid session and reject
 
     // Requests outside the configured HTTPS origin are forbidden.
     const insecure = await handler(
-      request("GET", "/api/judge/github/repos", {
+      request("GET", "/api/user/github/repos", {
         cookie: a.cookie,
-        url: `http://judges.example.test/api/judge/github/repos`,
+        url: `http://users.example.test/api/user/github/repos`,
       }),
     );
     assert.equal(insecure.status, 403);
     assert.deepEqual(await body(insecure), { error: "forbidden" });
 
     // Unknown routes and unsupported methods are rejected.
-    const unknown = await handler(request("GET", "/api/judge/unknown", { cookie: a.cookie }));
+    const unknown = await handler(request("GET", "/api/user/unknown", { cookie: a.cookie }));
     assert.equal(unknown.status, 404);
     assert.deepEqual(await body(unknown), { error: "not_found" });
-    const wrongMethod = await handler(request("PUT", "/api/judge/github/signin", { cookie: a.cookie }));
+    const wrongMethod = await handler(request("PUT", "/api/user/github/signin", { cookie: a.cookie }));
     assert.equal(wrongMethod.status, 405);
     assert.equal(wrongMethod.headers.get("allow"), "POST");
     assert.deepEqual(await body(wrongMethod), { error: "method_not_allowed" });
-    const wrongMethodGet = await handler(request("POST", "/api/judge/github/repos", { cookie: a.cookie }));
+    const wrongMethodGet = await handler(request("POST", "/api/user/github/repos", { cookie: a.cookie }));
     assert.equal(wrongMethodGet.status, 405);
     assert.equal(wrongMethodGet.headers.get("allow"), "GET");
 
-    // Unrelated cookies alongside a valid judge cookie are accepted; duplicates are rejected.
+    // Unrelated cookies alongside a valid user cookie are accepted; duplicates are rejected.
     const unrelated = await handler(
-      request("GET", "/api/judge/github/repos", { cookie: `theme=dark; ${a.cookie}` }),
+      request("GET", "/api/user/github/repos", { cookie: `theme=dark; ${a.cookie}` }),
     );
     assert.equal(unrelated.status, 200);
     const duplicate = await handler(
-      request("GET", "/api/judge/github/repos", { cookie: `${a.cookie}; ${a.cookie}` }),
+      request("GET", "/api/user/github/repos", { cookie: `${a.cookie}; ${a.cookie}` }),
     );
     assert.equal(duplicate.status, 400);
     assert.deepEqual(await body(duplicate), { error: "invalid_cookie" });
 
     // A sign-out with the wrong origin is rejected and does not revoke the session.
     const noRevoke = await handler(
-      request("DELETE", "/api/judge/session", { cookie: a.cookie, browserOrigin: "https://evil.example.test" }),
+      request("DELETE", "/api/user/session", { cookie: a.cookie, browserOrigin: "https://evil.example.test" }),
     );
     assert.equal(noRevoke.status, 403);
     assert.equal(fixture.records.has(a.digest), true);
 
     // An expired session no longer authorizes provider access.
     fixture.state.now += lifetimeMs + 1;
-    const expired = await handler(request("POST", "/api/judge/github/signin", { cookie: a.cookie }));
+    const expired = await handler(request("POST", "/api/user/github/signin", { cookie: a.cookie }));
     assert.equal(expired.status, 401);
     assert.deepEqual(await body(expired), { error: "session_required" });
   } finally {

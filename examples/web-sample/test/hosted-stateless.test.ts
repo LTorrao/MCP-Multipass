@@ -6,10 +6,10 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createHostedStatelessJudgeHandler } from "../src/hosted/stateless.ts";
-import vercelJudge from "../api/judge/[...path].ts";
+import { createHostedStatelessUserHandler } from "../src/hosted/stateless.ts";
+import vercelUser from "../api/user/[...path].ts";
 
-const origin = "https://judges.example.test";
+const origin = "https://users.example.test";
 
 async function listen(server: ReturnType<typeof createServer>): Promise<string> {
   await new Promise<void>((resolve, reject) => {
@@ -188,7 +188,7 @@ async function startFakeGithubMcp(): Promise<FakeGithubMcp> {
       const name = String(params.name ?? "");
       const args = (params.arguments ?? {}) as Record<string, unknown>;
       calls.push({ token, name, args });
-      const login = `judge-${token}`;
+      const login = `user-${token}`;
       if (name === "get_me") {
         jsonResponse(res, 200, {
           jsonrpc: "2.0",
@@ -361,12 +361,12 @@ test("stateless GitHub device start and poll return the token to the browser and
   const oauth = await startFakeGithubOauth();
   const vaultRoot = await mkdtemp(join(tmpdir(), "web-sample-stateless-device-"));
   const vaultDir = join(vaultRoot, "vault");
-  const handler = createHostedStatelessJudgeHandler({
+  const handler = createHostedStatelessUserHandler({
     origin,
-    env: { ...githubEnv(oauth.baseUrl, "http://127.0.0.1:9"), HOSTED_JUDGE_VAULT_DIR: vaultDir },
+    env: { ...githubEnv(oauth.baseUrl, "http://127.0.0.1:9"), HOSTED_USER_VAULT_DIR: vaultDir },
   });
   try {
-    const start = await handler(request("POST", "/api/judge/github/device/start", { contentType: null }));
+    const start = await handler(request("POST", "/api/user/github/device/start", { contentType: null }));
     assert.equal(start.status, 200);
     assert.deepEqual(await jsonBody(start), {
       device_code: "device-code-1",
@@ -380,7 +380,7 @@ test("stateless GitHub device start and poll return the token to the browser and
     assert.ok((oauth.deviceCodeRequests[0]?.get("client_id") ?? "").length > 0);
 
     const pending = await handler(
-      request("POST", "/api/judge/github/device/poll", {
+      request("POST", "/api/user/github/device/poll", {
         body: JSON.stringify({ device_code: "device-code-1" }),
       }),
     );
@@ -391,7 +391,7 @@ test("stateless GitHub device start and poll return the token to the browser and
 
     oauth.grant("device-code-1");
     const approved = await handler(
-      request("POST", "/api/judge/github/device/poll", {
+      request("POST", "/api/user/github/device/poll", {
         body: JSON.stringify({ device_code: "device-code-1" }),
       }),
     );
@@ -403,7 +403,7 @@ test("stateless GitHub device start and poll return the token to the browser and
     assert.equal(tokenResult.token_type, "bearer");
 
     // A second browser flow is independent: no flow state survives in the handler.
-    const start2 = await handler(request("POST", "/api/judge/github/device/start", { contentType: null }));
+    const start2 = await handler(request("POST", "/api/user/github/device/start", { contentType: null }));
     assert.equal((await jsonBody(start2)).device_code, "device-code-2");
 
     // The handler never creates a vault directory or any other persistent state.
@@ -415,33 +415,33 @@ test("stateless GitHub device start and poll return the token to the browser and
   }
 });
 
-test("stateless GitHub repositories use the bearer token and never mix judges", async () => {
+test("stateless GitHub repositories use the bearer token and never mix users", async () => {
   const mcp = await startFakeGithubMcp();
   const vaultRoot = await mkdtemp(join(tmpdir(), "web-sample-stateless-repos-"));
-  const handler = createHostedStatelessJudgeHandler({
+  const handler = createHostedStatelessUserHandler({
     origin,
-    env: { GITHUB_MCP_URL: `${mcp.baseUrl}/mcp`, HOSTED_JUDGE_VAULT_DIR: join(vaultRoot, "vault") },
+    env: { GITHUB_MCP_URL: `${mcp.baseUrl}/mcp`, HOSTED_USER_VAULT_DIR: join(vaultRoot, "vault") },
   });
   try {
-    const reposA = await handler(request("GET", "/api/judge/github/repos", { bearer: "token-a" }));
+    const reposA = await handler(request("GET", "/api/user/github/repos", { bearer: "token-a" }));
     assert.equal(reposA.status, 200);
     const bodyA = await jsonBody(reposA);
-    assert.equal(bodyA.login, "judge-token-a");
+    assert.equal(bodyA.login, "user-token-a");
     assert.equal(bodyA.repositories.length, 1);
-    assert.equal(bodyA.repositories[0].name, "judge-token-a/alpha-repo");
+    assert.equal(bodyA.repositories[0].name, "user-token-a/alpha-repo");
     assert.equal(JSON.stringify(bodyA).includes("token-b"), false);
 
-    const reposB = await handler(request("GET", "/api/judge/github/repos", { bearer: "token-b" }));
+    const reposB = await handler(request("GET", "/api/user/github/repos", { bearer: "token-b" }));
     assert.equal(reposB.status, 200);
     const bodyB = await jsonBody(reposB);
-    assert.equal(bodyB.login, "judge-token-b");
-    assert.equal(bodyB.repositories[0].name, "judge-token-b/alpha-repo");
+    assert.equal(bodyB.login, "user-token-b");
+    assert.equal(bodyB.repositories[0].name, "user-token-b/alpha-repo");
     assert.equal(JSON.stringify(bodyB).includes("token-a"), false);
 
     // No per-user cache: repeating A's call uses A's token again and hits the MCP server again.
     const searchCallsBefore = mcp.calls.filter((call) => call.name === "search_repositories").length;
-    const reposA2 = await handler(request("GET", "/api/judge/github/repos", { bearer: "token-a" }));
-    assert.equal((await jsonBody(reposA2)).login, "judge-token-a");
+    const reposA2 = await handler(request("GET", "/api/user/github/repos", { bearer: "token-a" }));
+    assert.equal((await jsonBody(reposA2)).login, "user-token-a");
     assert.equal(mcp.calls.filter((call) => call.name === "search_repositories").length, searchCallsBefore + 1);
 
     // Missing or malformed bearer tokens are rejected without touching the provider.
@@ -452,7 +452,7 @@ test("stateless GitHub repositories use the bearer token and never mix judges", 
       { authorization: "Bearer " },
     ] as Array<Record<string, string>>) {
       const response = await handler(
-        new Request(`${origin}/api/judge/github/repos`, { method: "GET", headers }),
+        new Request(`${origin}/api/user/github/repos`, { method: "GET", headers }),
       );
       assert.equal(response.status, 401);
       assert.deepEqual(await jsonBody(response), { error: "unauthorized" });
@@ -460,7 +460,7 @@ test("stateless GitHub repositories use the bearer token and never mix judges", 
     assert.equal(mcp.calls.length, callsBefore);
 
     // A provider-rejected bearer token is also 401 and never echoed back.
-    const rejected = await handler(request("GET", "/api/judge/github/repos", { bearer: "bad-token" }));
+    const rejected = await handler(request("GET", "/api/user/github/repos", { bearer: "bad-token" }));
     assert.equal(rejected.status, 401);
     const rejectedText = await rejected.text();
     assert.equal(rejectedText.includes("bad-token"), false);
@@ -474,13 +474,13 @@ test("stateless GitHub repositories use the bearer token and never mix judges", 
 test("stateless Stack Overflow search uses the bearer token and schema-derived args", async () => {
   const so = await startFakeStackOverflowMcp();
   const vaultRoot = await mkdtemp(join(tmpdir(), "web-sample-stateless-so-"));
-  const handler = createHostedStatelessJudgeHandler({
+  const handler = createHostedStatelessUserHandler({
     origin,
-    env: { STACKOVERFLOW_MCP_URL: `${so.baseUrl}/`, HOSTED_JUDGE_VAULT_DIR: join(vaultRoot, "vault") },
+    env: { STACKOVERFLOW_MCP_URL: `${so.baseUrl}/`, HOSTED_USER_VAULT_DIR: join(vaultRoot, "vault") },
   });
   try {
     const searchA = await handler(
-      request("POST", "/api/judge/stackoverflow/search", {
+      request("POST", "/api/user/stackoverflow/search", {
         bearer: "so-token-a",
         body: JSON.stringify({ query: "typescript" }),
       }),
@@ -496,7 +496,7 @@ test("stateless Stack Overflow search uses the bearer token and schema-derived a
     assert.equal(so.searchArgs[0]?.args.limit, 10);
 
     const searchB = await handler(
-      request("POST", "/api/judge/stackoverflow/search", {
+      request("POST", "/api/user/stackoverflow/search", {
         bearer: "so-token-b",
         body: JSON.stringify({ query: "javascript" }),
       }),
@@ -509,13 +509,13 @@ test("stateless Stack Overflow search uses the bearer token and schema-derived a
 
     // Missing, malformed and provider-rejected tokens are 401 without echoing the token.
     const missing = await handler(
-      request("POST", "/api/judge/stackoverflow/search", { body: JSON.stringify({ query: "typescript" }) }),
+      request("POST", "/api/user/stackoverflow/search", { body: JSON.stringify({ query: "typescript" }) }),
     );
     assert.equal(missing.status, 401);
     assert.deepEqual(await jsonBody(missing), { error: "unauthorized" });
 
     const rejected = await handler(
-      request("POST", "/api/judge/stackoverflow/search", {
+      request("POST", "/api/user/stackoverflow/search", {
         bearer: "bad-token",
         body: JSON.stringify({ query: "typescript" }),
       }),
@@ -531,18 +531,18 @@ test("stateless Stack Overflow search uses the bearer token and schema-derived a
 
 test("stateless handler enforces exact origin, methods and JSON request bodies", async () => {
   const mcp = await startFakeGithubMcp();
-  const handler = createHostedStatelessJudgeHandler({
+  const handler = createHostedStatelessUserHandler({
     origin,
     env: { GITHUB_MCP_URL: `${mcp.baseUrl}/mcp` },
   });
   try {
     // Requests outside the configured HTTPS origin are forbidden.
     for (const url of [
-      `http://judges.example.test/api/judge/github/repos`,
-      "https://other.example.test/api/judge/github/repos",
-      "https://judges.example.test.evil.test/api/judge/github/repos",
+      `http://users.example.test/api/user/github/repos`,
+      "https://other.example.test/api/user/github/repos",
+      "https://users.example.test.evil.test/api/user/github/repos",
     ]) {
-      const forbidden = await handler(request("GET", "/api/judge/github/repos", { url, bearer: "token-a" }));
+      const forbidden = await handler(request("GET", "/api/user/github/repos", { url, bearer: "token-a" }));
       assert.equal(forbidden.status, 403);
       assert.deepEqual(await jsonBody(forbidden), { error: "forbidden" });
     }
@@ -550,7 +550,7 @@ test("stateless handler enforces exact origin, methods and JSON request bodies",
     // State-changing requests require the exact browser origin.
     for (const browserOrigin of [null, "null", "https://other.example.test"] as Array<string | null>) {
       const forbidden = await handler(
-        request("POST", "/api/judge/github/device/start", { browserOrigin, contentType: null }),
+        request("POST", "/api/user/github/device/start", { browserOrigin, contentType: null }),
       );
       assert.equal(forbidden.status, 403);
       assert.deepEqual(await jsonBody(forbidden), { error: "forbidden" });
@@ -558,7 +558,7 @@ test("stateless handler enforces exact origin, methods and JSON request bodies",
 
     // Device poll requires the exact browser origin too.
     const pollNoOrigin = await handler(
-      request("POST", "/api/judge/github/device/poll", {
+      request("POST", "/api/user/github/device/poll", {
         browserOrigin: null,
         body: JSON.stringify({ device_code: "device-code-1" }),
       }),
@@ -566,23 +566,23 @@ test("stateless handler enforces exact origin, methods and JSON request bodies",
     assert.equal(pollNoOrigin.status, 403);
 
     // Unknown routes and unsupported methods are rejected with the right Allow header.
-    const unknown = await handler(request("GET", "/api/judge/unknown"));
+    const unknown = await handler(request("GET", "/api/user/unknown"));
     assert.equal(unknown.status, 404);
     assert.deepEqual(await jsonBody(unknown), { error: "not_found" });
 
-    const wrongMethod = await handler(request("PUT", "/api/judge/github/device/start"));
+    const wrongMethod = await handler(request("PUT", "/api/user/github/device/start"));
     assert.equal(wrongMethod.status, 405);
     assert.equal(wrongMethod.headers.get("allow"), "POST");
     assert.deepEqual(await jsonBody(wrongMethod), { error: "method_not_allowed" });
 
-    const wrongGet = await handler(request("POST", "/api/judge/github/repos", { bearer: "token-a" }));
+    const wrongGet = await handler(request("POST", "/api/user/github/repos", { bearer: "token-a" }));
     assert.equal(wrongGet.status, 405);
     assert.equal(wrongGet.headers.get("allow"), "GET");
 
     // Poll rejects missing/wrong content type, malformed JSON and missing device_code.
     for (const contentType of [null, "text/plain"]) {
       const response = await handler(
-        request("POST", "/api/judge/github/device/poll", {
+        request("POST", "/api/user/github/device/poll", {
           contentType,
           body: JSON.stringify({ device_code: "device-code-1" }),
         }),
@@ -590,18 +590,18 @@ test("stateless handler enforces exact origin, methods and JSON request bodies",
       assert.equal(response.status, 400);
     }
     const malformedPoll = await handler(
-      request("POST", "/api/judge/github/device/poll", { body: "{not json" }),
+      request("POST", "/api/user/github/device/poll", { body: "{not json" }),
     );
     assert.equal(malformedPoll.status, 400);
     const missingDeviceCode = await handler(
-      request("POST", "/api/judge/github/device/poll", { body: JSON.stringify({}) }),
+      request("POST", "/api/user/github/device/poll", { body: JSON.stringify({}) }),
     );
     assert.equal(missingDeviceCode.status, 400);
 
     // Stack Overflow search rejects missing/wrong content type, malformed JSON and missing query.
     for (const contentType of [null, "text/plain"]) {
       const response = await handler(
-        request("POST", "/api/judge/stackoverflow/search", {
+        request("POST", "/api/user/stackoverflow/search", {
           bearer: "so-token-a",
           contentType,
           body: JSON.stringify({ query: "typescript" }),
@@ -610,11 +610,11 @@ test("stateless handler enforces exact origin, methods and JSON request bodies",
       assert.equal(response.status, 400);
     }
     const malformedSearch = await handler(
-      request("POST", "/api/judge/stackoverflow/search", { bearer: "so-token-a", body: "{" }),
+      request("POST", "/api/user/stackoverflow/search", { bearer: "so-token-a", body: "{" }),
     );
     assert.equal(malformedSearch.status, 400);
     const missingQuery = await handler(
-      request("POST", "/api/judge/stackoverflow/search", { bearer: "so-token-a", body: JSON.stringify({}) }),
+      request("POST", "/api/user/stackoverflow/search", { bearer: "so-token-a", body: JSON.stringify({}) }),
     );
     assert.equal(missingQuery.status, 400);
   } finally {
@@ -627,30 +627,30 @@ test("stateless handler creates no vault directory across sequential provider ca
   const so = await startFakeStackOverflowMcp();
   const vaultRoot = await mkdtemp(join(tmpdir(), "web-sample-stateless-empty-"));
   const vaultDir = join(vaultRoot, "vault");
-  const handler = createHostedStatelessJudgeHandler({
+  const handler = createHostedStatelessUserHandler({
     origin,
     env: {
       GITHUB_MCP_URL: `${mcp.baseUrl}/mcp`,
       STACKOVERFLOW_MCP_URL: `${so.baseUrl}/`,
-      HOSTED_JUDGE_VAULT_DIR: vaultDir,
+      HOSTED_USER_VAULT_DIR: vaultDir,
     },
   });
   try {
-    const a = await handler(request("GET", "/api/judge/github/repos", { bearer: "judge-a-token" }));
-    const b = await handler(request("GET", "/api/judge/github/repos", { bearer: "judge-b-token" }));
+    const a = await handler(request("GET", "/api/user/github/repos", { bearer: "user-a-token" }));
+    const b = await handler(request("GET", "/api/user/github/repos", { bearer: "user-b-token" }));
     const c = await handler(
-      request("POST", "/api/judge/stackoverflow/search", {
-        bearer: "judge-c-token",
+      request("POST", "/api/user/stackoverflow/search", {
+        bearer: "user-c-token",
         body: JSON.stringify({ query: "mcp" }),
       }),
     );
-    assert.equal((await jsonBody(a)).login, "judge-judge-a-token");
-    assert.equal((await jsonBody(b)).login, "judge-judge-b-token");
+    assert.equal((await jsonBody(a)).login, "user-user-a-token");
+    assert.equal((await jsonBody(b)).login, "user-user-b-token");
     assert.ok((await jsonBody(c)).posts.every((post: Record<string, unknown>) =>
-      String(post.title).includes("judge-c-token")));
+      String(post.title).includes("user-c-token")));
     assert.equal(existsSync(vaultDir), false);
     assert.deepEqual(await readdir(vaultRoot), []);
-    const rejected = await handler(request("GET", "/api/judge/github/repos", { bearer: "bad-token" }));
+    const rejected = await handler(request("GET", "/api/user/github/repos", { bearer: "bad-token" }));
     assert.equal(rejected.status, 401);
     assert.deepEqual(await jsonBody(rejected), { error: "provider_unauthorized" });
     assert.equal(existsSync(vaultDir), false);
@@ -662,28 +662,28 @@ test("stateless handler creates no vault directory across sequential provider ca
   }
 });
 
-test("Vercel entrypoint delegates /api/judge/* requests to the stateless handler", async () => {
+test("Vercel entrypoint delegates /api/user/* requests to the stateless handler", async () => {
   const mcp = await startFakeGithubMcp();
   const previous = {
-    origin: process.env.HOSTED_JUDGE_ORIGIN,
+    origin: process.env.HOSTED_USER_ORIGIN,
     mcp: process.env.GITHUB_MCP_URL,
   };
-  process.env.HOSTED_JUDGE_ORIGIN = origin;
+  process.env.HOSTED_USER_ORIGIN = origin;
   process.env.GITHUB_MCP_URL = `${mcp.baseUrl}/mcp`;
   try {
-    const response = await vercelJudge.fetch(
-      new Request(`${origin}/api/judge/github/repos`, {
+    const response = await vercelUser.fetch(
+      new Request(`${origin}/api/user/github/repos`, {
         method: "GET",
         headers: { authorization: "Bearer vercel-token" },
       }),
     );
     assert.equal(response.status, 200);
     const body = (await response.json()) as Record<string, any>;
-    assert.equal(body.login, "judge-vercel-token");
-    assert.equal(body.repositories[0].name, "judge-vercel-token/alpha-repo");
+    assert.equal(body.login, "user-vercel-token");
+    assert.equal(body.repositories[0].name, "user-vercel-token/alpha-repo");
   } finally {
-    if (previous.origin === undefined) delete process.env.HOSTED_JUDGE_ORIGIN;
-    else process.env.HOSTED_JUDGE_ORIGIN = previous.origin;
+    if (previous.origin === undefined) delete process.env.HOSTED_USER_ORIGIN;
+    else process.env.HOSTED_USER_ORIGIN = previous.origin;
     if (previous.mcp === undefined) delete process.env.GITHUB_MCP_URL;
     else process.env.GITHUB_MCP_URL = previous.mcp;
     await mcp.stop();

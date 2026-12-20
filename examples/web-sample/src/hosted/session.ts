@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 
-const sessionPath = "/api/judge/session";
-const cookieName = "__Host-judge-session";
+const sessionPath = "/api/user/session";
+const cookieName = "__Host-user-session";
 const cookieAttributes = "; Secure; HttpOnly; SameSite=Lax; Path=/";
 const lifetimeSeconds = 30 * 60;
 const maxCreateAttempts = 3;
@@ -52,8 +52,8 @@ function digestId(id: string): string {
   return createHash("sha256").update(id).digest("hex");
 }
 
-/** Resolves the SHA-256 judge-session digest of a request's cookie: undefined without a cookie, null when malformed. */
-export function judgeSessionDigest(request: Request): string | undefined | null {
+/** Resolves the SHA-256 user-session digest of a request's cookie: undefined without a cookie, null when malformed. */
+export function userSessionDigest(request: Request): string | undefined | null {
   const id = readSessionId(request.headers.get("Cookie"));
   return id === undefined || id === null ? id : digestId(id);
 }

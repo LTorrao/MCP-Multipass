@@ -21,29 +21,29 @@ import {
   STACKOVERFLOW_CONNECTION_ID,
 } from "../stackoverflow.ts";
 import type { StackOverflowPostSummary } from "../stackoverflow.ts";
-import { createHostedSessionHandler, judgeSessionDigest } from "./session.ts";
+import { createHostedSessionHandler, userSessionDigest } from "./session.ts";
 import type { HostedSessionStore } from "./session.ts";
 
-const sessionPath = "/api/judge/session";
-const githubSigninPath = "/api/judge/github/signin";
-const githubReposPath = "/api/judge/github/repos";
-const stackOverflowSigninPath = "/api/judge/stackoverflow/signin";
-const stackOverflowPostsPath = "/api/judge/stackoverflow/posts";
+const sessionPath = "/api/user/session";
+const githubSigninPath = "/api/user/github/signin";
+const githubReposPath = "/api/user/github/repos";
+const stackOverflowSigninPath = "/api/user/stackoverflow/signin";
+const stackOverflowPostsPath = "/api/user/stackoverflow/posts";
 const idPattern = /^[A-Za-z0-9_-]{1,128}$/;
-const appName = "MCP Multipass Web Sample (hosted judge)";
+const appName = "MCP Multipass Web Sample (hosted user)";
 const providers = [GITHUB_CONNECTION_ID, STACKOVERFLOW_CONNECTION_ID] as const;
 const publicStackOverflowError = "Stack Overflow is unavailable right now. Try again in a moment.";
 
 /**
- * Vault key holding one judge's tokens for one provider. Session digests and
+ * Vault key holding one user's tokens for one provider. Session digests and
  * connection ids never collide with the global connection ids, so a hosted
- * judge can never read or overwrite a local connection's tokens.
+ * user can never read or overwrite a local connection's tokens.
  */
-export function judgeProviderScope(digest: string, connectionId: string): string {
-  return `judge/${digest}/${connectionId}`;
+export function userProviderScope(digest: string, connectionId: string): string {
+  return `user/${digest}/${connectionId}`;
 }
 
-export interface HostedJudgeOptions {
+export interface HostedUserOptions {
   origin: string;
   store: HostedSessionStore;
   env?: Record<string, string | undefined>;
@@ -51,48 +51,48 @@ export interface HostedJudgeOptions {
   vaultDir?: string;
 }
 
-/** TokenVault view that namespaces every connection id under one judge's scope. */
-class JudgeScopedVault extends TokenVault {
-  _judgeDigest: string;
+/** TokenVault view that namespaces every connection id under one user's scope. */
+class UserScopedVault extends TokenVault {
+  _userDigest: string;
 
   constructor(digest: string, options: TokenVaultOptions) {
     super(options);
-    this._judgeDigest = digest;
+    this._userDigest = digest;
   }
 
   override async setTokens(connectionId: string, tokens: StoredTokenSet): Promise<void> {
-    await super.setTokens(judgeProviderScope(this._judgeDigest, connectionId), tokens);
+    await super.setTokens(userProviderScope(this._userDigest, connectionId), tokens);
   }
 
   override async getTokens(connectionId: string): Promise<StoredTokenSet | null> {
-    return await super.getTokens(judgeProviderScope(this._judgeDigest, connectionId));
+    return await super.getTokens(userProviderScope(this._userDigest, connectionId));
   }
 
   override async deleteTokens(connectionId: string): Promise<void> {
-    await super.deleteTokens(judgeProviderScope(this._judgeDigest, connectionId));
+    await super.deleteTokens(userProviderScope(this._userDigest, connectionId));
   }
 
   override async refresh(
     connectionId: string,
     refresher: (current: StoredTokenSet) => Promise<StoredTokenSet>,
   ): Promise<StoredTokenSet> {
-    return await super.refresh(judgeProviderScope(this._judgeDigest, connectionId), refresher);
+    return await super.refresh(userProviderScope(this._userDigest, connectionId), refresher);
   }
 }
 
-interface JudgeAttempt {
+interface UserAttempt {
   id: string;
   status: "pending" | "connected" | "failed";
 }
 
-interface JudgeRecord {
+interface UserRecord {
   digest: string;
   revoked: boolean;
   metadata: Map<string, { id: string; label: string; connectedAt: number }>;
   githubFlows: Map<string, GithubDeviceFlowState>;
   vault: TokenVault;
   multipass: Multipass;
-  attempts: Map<string, JudgeAttempt>;
+  attempts: Map<string, UserAttempt>;
   cache: { github?: RepositorySummary[]; stackoverflow?: StackOverflowPostSummary[] };
 }
 
@@ -115,7 +115,7 @@ function segmentAfter(prefix: string, path: string): string | null {
   }
 }
 
-export function createHostedJudgeHandler(options: HostedJudgeOptions) {
+export function createHostedUserHandler(options: HostedUserOptions) {
   const nowFn = options.now ?? (() => Date.now());
   const sessionHandler = createHostedSessionHandler({
     origin: options.origin,
@@ -124,20 +124,20 @@ export function createHostedJudgeHandler(options: HostedJudgeOptions) {
   });
   const origin = options.origin;
   const env = options.env ?? process.env;
-  const vaultDir = options.vaultDir ?? env.HOSTED_JUDGE_VAULT_DIR ?? join(homedir(), ".mcp-multipass", "web-sample-hosted");
+  const vaultDir = options.vaultDir ?? env.HOSTED_USER_VAULT_DIR ?? join(homedir(), ".mcp-multipass", "web-sample-hosted");
   const vaultFiles: TokenVaultOptions = {
     keyFilePath: join(vaultDir, "vault.key"),
     vaultFilePath: join(vaultDir, "vault.json"),
   };
   const backingVault = new TokenVault(vaultFiles);
-  const judges = new Map<string, JudgeRecord>();
+  const users = new Map<string, UserRecord>();
 
-  function recordFor(digest: string): JudgeRecord {
-    const existing = judges.get(digest);
+  function recordFor(digest: string): UserRecord {
+    const existing = users.get(digest);
     if (existing) return existing;
-    const vault = new JudgeScopedVault(digest, vaultFiles);
+    const vault = new UserScopedVault(digest, vaultFiles);
     const multipass = new Multipass({ appName, vault, env, allowLoopback: true });
-    const record: JudgeRecord = {
+    const record: UserRecord = {
       digest,
       revoked: false,
       metadata: new Map(),
@@ -147,15 +147,15 @@ export function createHostedJudgeHandler(options: HostedJudgeOptions) {
       attempts: new Map(),
       cache: {},
     };
-    judges.set(digest, record);
+    users.set(digest, record);
     return record;
   }
 
-  function isActive(record: JudgeRecord): boolean {
-    return !record.revoked && judges.get(record.digest) === record;
+  function isActive(record: UserRecord): boolean {
+    return !record.revoked && users.get(record.digest) === record;
   }
 
-  function hostView(record: JudgeRecord): BlogHost {
+  function hostView(record: UserRecord): BlogHost {
     return {
       env,
       metadata: record.metadata,
@@ -163,17 +163,17 @@ export function createHostedJudgeHandler(options: HostedJudgeOptions) {
       multipass: record.multipass,
       githubFlows: record.githubFlows,
       _connect: async () => {
-        throw new Error("The hosted judge handler does not expose the interactive connect endpoint");
+        throw new Error("The hosted user handler does not expose the interactive connect endpoint");
       },
     };
   }
 
-  async function disconnectAll(record: JudgeRecord): Promise<void> {
+  async function disconnectAll(record: UserRecord): Promise<void> {
     for (const id of [...record.metadata.keys()]) {
       try {
         await record.multipass.disconnect(id);
       } catch {
-        // Best effort: the judge's state is already gone.
+        // Best effort: the user's state is already gone.
       }
     }
     record.metadata.clear();
@@ -182,17 +182,17 @@ export function createHostedJudgeHandler(options: HostedJudgeOptions) {
   async function deleteScopedTokens(digest: string): Promise<void> {
     for (const provider of providers) {
       try {
-        await backingVault.deleteTokens(judgeProviderScope(digest, provider));
+        await backingVault.deleteTokens(userProviderScope(digest, provider));
       } catch {
         // Best effort: a missing entry or unreadable vault never restores a grant.
       }
     }
   }
 
-  /** Drops every trace of one judge: session-keyed state plus its stored provider tokens. */
-  async function clearJudge(digest: string): Promise<void> {
-    const record = judges.get(digest);
-    judges.delete(digest);
+  /** Drops every trace of one user: session-keyed state plus its stored provider tokens. */
+  async function clearUser(digest: string): Promise<void> {
+    const record = users.get(digest);
+    users.delete(digest);
     if (record) {
       record.revoked = true;
       record.githubFlows.clear();
@@ -203,8 +203,8 @@ export function createHostedJudgeHandler(options: HostedJudgeOptions) {
     await deleteScopedTokens(digest);
   }
 
-  /** Removes a grant that a provider operation obtained after its judge signed out. */
-  async function revokeProviderGrant(record: JudgeRecord, connectionId: string): Promise<void> {
+  /** Removes a grant that a provider operation obtained after its user signed out. */
+  async function revokeProviderGrant(record: UserRecord, connectionId: string): Promise<void> {
     try {
       await record.multipass.disconnect(connectionId);
     } catch {
@@ -212,16 +212,16 @@ export function createHostedJudgeHandler(options: HostedJudgeOptions) {
     }
     record.metadata.delete(connectionId);
     try {
-      await backingVault.deleteTokens(judgeProviderScope(record.digest, connectionId));
+      await backingVault.deleteTokens(userProviderScope(record.digest, connectionId));
     } catch {
       // Best effort: a failed delete must not surface the stale token.
     }
   }
 
-  type Guard = { digest: string; record: JudgeRecord } | { response: Response };
+  type Guard = { digest: string; record: UserRecord } | { response: Response };
 
-  async function requireJudge(request: Request): Promise<Guard> {
-    const digest = judgeSessionDigest(request);
+  async function requireUser(request: Request): Promise<Guard> {
+    const digest = userSessionDigest(request);
     if (digest === null) return { response: response(400, { error: "invalid_cookie" }) };
     if (digest === undefined) return { response: response(401, { error: "session_required" }) };
     let expiresAt: number | undefined;
@@ -239,10 +239,10 @@ export function createHostedJudgeHandler(options: HostedJudgeOptions) {
   async function handleSession(request: Request): Promise<Response> {
     const result = await sessionHandler(request);
     if (request.method === "DELETE" && result.status === 200) {
-      const digest = judgeSessionDigest(request);
+      const digest = userSessionDigest(request);
       if (typeof digest === "string") {
         try {
-          await clearJudge(digest);
+          await clearUser(digest);
         } catch {
           // Best effort: the session itself is already revoked.
         }
@@ -251,7 +251,7 @@ export function createHostedJudgeHandler(options: HostedJudgeOptions) {
     return result;
   }
 
-  async function startGithubSignIn(record: JudgeRecord): Promise<Response> {
+  async function startGithubSignIn(record: UserRecord): Promise<Response> {
     try {
       const flow = await startGithubDeviceFlow(hostView(record));
       return response(200, {
@@ -265,7 +265,7 @@ export function createHostedJudgeHandler(options: HostedJudgeOptions) {
     }
   }
 
-  async function pollGithubSignIn(record: JudgeRecord, flowId: string): Promise<Response> {
+  async function pollGithubSignIn(record: UserRecord, flowId: string): Promise<Response> {
     if (!idPattern.test(flowId)) return response(404, { error: "flow_not_found" });
     const flow = record.githubFlows.get(flowId);
     if (!flow) return response(404, { error: "flow_not_found" });
@@ -290,7 +290,7 @@ export function createHostedJudgeHandler(options: HostedJudgeOptions) {
     return response(200, result.status === "pending" ? { status: "pending", intervalSeconds: result.intervalSeconds } : { status: result.status });
   }
 
-  async function githubRepos(record: JudgeRecord): Promise<Response> {
+  async function githubRepos(record: UserRecord): Promise<Response> {
     if (record.cache.github !== undefined) {
       return response(200, { connected: true, repositories: record.cache.github });
     }
@@ -305,9 +305,9 @@ export function createHostedJudgeHandler(options: HostedJudgeOptions) {
     return response(200, { ...state });
   }
 
-  async function startStackOverflowSignIn(record: JudgeRecord): Promise<Response> {
+  async function startStackOverflowSignIn(record: UserRecord): Promise<Response> {
     const attemptId = randomUUID();
-    const attempt: JudgeAttempt = { id: attemptId, status: "pending" };
+    const attempt: UserAttempt = { id: attemptId, status: "pending" };
     record.attempts.set(attemptId, attempt);
     record.cache.stackoverflow = undefined;
 
@@ -377,14 +377,14 @@ export function createHostedJudgeHandler(options: HostedJudgeOptions) {
     return response(200, { status: "connected", attemptId });
   }
 
-  function stackOverflowAttempt(record: JudgeRecord, attemptId: string): Response {
+  function stackOverflowAttempt(record: UserRecord, attemptId: string): Response {
     if (!idPattern.test(attemptId)) return response(404, { error: "attempt_not_found" });
     const attempt = record.attempts.get(attemptId);
     if (!attempt) return response(404, { error: "attempt_not_found" });
     return response(200, { attemptId, status: attempt.status });
   }
 
-  async function stackOverflowPosts(record: JudgeRecord): Promise<Response> {
+  async function stackOverflowPosts(record: UserRecord): Promise<Response> {
     if (record.cache.stackoverflow !== undefined) {
       return response(200, { configured: true, connected: true, posts: record.cache.stackoverflow });
     }
@@ -421,7 +421,7 @@ export function createHostedJudgeHandler(options: HostedJudgeOptions) {
       return response(403, { error: "forbidden" });
     }
 
-    const guard = await requireJudge(request);
+    const guard = await requireUser(request);
     if ("response" in guard) return guard.response;
     const record = guard.record;
 

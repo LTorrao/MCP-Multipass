@@ -3,14 +3,14 @@
   "framework": null,
   "outputDirectory": "public",
   "functions": {
-    "api/judge/[...path].ts": {
+    "api/user/[...path].ts": {
       "maxDuration": 30
     }
   },
   "rewrites": [
     {
-      "source": "/api/judge/:path*",
-      "destination": "/api/judge/[...path]"
+      "source": "/api/user/:path*",
+      "destination": "/api/user/[...path]"
     }
   ]
 }

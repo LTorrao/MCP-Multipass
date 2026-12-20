@@ -1,7 +1,7 @@
-import { createHostedStatelessJudgeHandler } from "../../src/hosted/stateless.ts";
+import { createHostedStatelessUserHandler } from "../../src/hosted/stateless.ts";
 
 function handlerForEnv(env: Record<string, string | undefined>): ((request: Request) => Promise<Response>) | Response {
-  const origin = env.HOSTED_JUDGE_ORIGIN?.trim();
+  const origin = env.HOSTED_USER_ORIGIN?.trim();
   if (origin === undefined || origin.length === 0) {
     const headers = new Headers();
     headers.set("Cache-Control", "no-store");
@@ -9,7 +9,7 @@ function handlerForEnv(env: Record<string, string | undefined>): ((request: Requ
     return new Response(JSON.stringify({ error: "server_not_configured" }), { status: 500, headers });
   }
   try {
-    return createHostedStatelessJudgeHandler({ origin, env });
+    return createHostedStatelessUserHandler({ origin, env });
   } catch {
     const headers = new Headers();
     headers.set("Cache-Control", "no-store");

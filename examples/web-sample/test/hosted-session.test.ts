@@ -3,9 +3,9 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import { createHostedSessionHandler, type HostedSessionStore } from "../src/hosted/session.ts";
 
-const origin = "https://judges.example.test";
-const route = `${origin}/api/judge/session`;
-const cookieName = "__Host-judge-session";
+const origin = "https://users.example.test";
+const route = `${origin}/api/user/session`;
+const cookieName = "__Host-user-session";
 const cookieAttributes = "; Secure; HttpOnly; SameSite=Lax; Path=/";
 const expiredCookie = `${cookieName}=; Max-Age=0${cookieAttributes}`;
 const lifetimeMs = 30 * 60 * 1000;
@@ -64,7 +64,7 @@ async function check(response: Response, status: number, body: string, cookie: s
 async function created(response: Response) {
   const setCookie = response.headers.get("set-cookie") ?? "";
   const pair = setCookie.split(";", 1)[0];
-  assert.match(pair, /^__Host-judge-session=[A-Za-z0-9_-]{43}$/);
+  assert.match(pair, /^__Host-user-session=[A-Za-z0-9_-]{43}$/);
   await check(response, 201, available, `${pair}; Max-Age=1800${cookieAttributes}`);
   return pair;
 }
@@ -160,7 +160,7 @@ test("an unknown opaque ID is never adopted as a server-created session", async 
 
 test("only the configured HTTPS route and supported methods are accepted", async () => {
   const { a, calls } = fixture();
-  for (const url of [route.replace("https:", "http:"), route.replace("judges.", "other.")]) {
+  for (const url of [route.replace("https:", "http:"), route.replace("users.", "other.")]) {
     for (const method of ["GET", "POST", "DELETE"]) {
       await check(await a(request(method, undefined, origin, url)), 403, '{"error":"forbidden"}');
     }
@@ -198,7 +198,7 @@ test("configuration must be a canonical HTTPS origin", () => {
     async lookup() { throw new Error("not called"); },
     async delete() { throw new Error("not called"); },
   };
-  for (const invalid of ["invalid", "http://judges.example.test", `${origin}/`, `${origin}/path`]) {
+  for (const invalid of ["invalid", "http://users.example.test", `${origin}/`, `${origin}/path`]) {
     assert.throws(
       () => createHostedSessionHandler({ origin: invalid, store, now: () => 0 }),
       { message: "Expected a canonical HTTPS origin" },

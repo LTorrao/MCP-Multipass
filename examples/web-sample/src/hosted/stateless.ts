@@ -21,14 +21,14 @@ import {
 } from "../stackoverflow.ts";
 import type { StackOverflowPostSummary } from "../stackoverflow.ts";
 
-const deviceStartPath = "/api/judge/github/device/start";
-const devicePollPath = "/api/judge/github/device/poll";
-const githubReposPath = "/api/judge/github/repos";
-const stackOverflowSearchPath = "/api/judge/stackoverflow/search";
-const appName = "MCP Multipass Web Sample (hosted judge stateless)";
+const deviceStartPath = "/api/user/github/device/start";
+const devicePollPath = "/api/user/github/device/poll";
+const githubReposPath = "/api/user/github/repos";
+const stackOverflowSearchPath = "/api/user/stackoverflow/search";
+const appName = "MCP Multipass Web Sample (hosted user stateless)";
 const publicStackOverflowError = "Stack Overflow is unavailable right now. Try again in a moment.";
 
-export interface HostedStatelessJudgeOptions {
+export interface HostedStatelessUserOptions {
   origin: string;
   env?: Record<string, string | undefined>;
   now?: () => number;
@@ -223,7 +223,7 @@ async function connectWithToken(
   return await multipass.connect(targetUrl, { connectionId });
 }
 
-export function createHostedStatelessJudgeHandler(options: HostedStatelessJudgeOptions) {
+export function createHostedStatelessUserHandler(options: HostedStatelessUserOptions) {
   const configured = URL.parse(options.origin);
   if (configured?.protocol !== "https:" || configured.origin !== options.origin) {
     throw new Error("Expected a canonical HTTPS origin");

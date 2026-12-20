@@ -108,10 +108,10 @@ void AMcpShowcaseEnvironment::BeginPlay()
 
 	if (UWorld* World = GetWorld())
 	{
-		for (TActorIterator<AMcpNewsFeedActor> It(World); It; ++It)
+		TActorIterator<AMcpNewsFeedActor> It(World);
+		if (It)
 		{
 			FeedActor = *It;
-			break;
 		}
 	}
 	if (AMcpNewsFeedActor* Feed = FeedActor.Get())

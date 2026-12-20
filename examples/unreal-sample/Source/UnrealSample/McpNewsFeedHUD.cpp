@@ -14,11 +14,8 @@ AMcpNewsFeedActor* AMcpNewsFeedHUD::FindFeedActor() const
 	{
 		return nullptr;
 	}
-	for (TActorIterator<AMcpNewsFeedActor> It(World); It; ++It)
-	{
-		return *It;
-	}
-	return nullptr;
+	TActorIterator<AMcpNewsFeedActor> It(World);
+	return It ? *It : nullptr;
 }
 
 // Rough estimate of how many lines DrawWrappedText will produce for this text

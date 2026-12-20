@@ -25,11 +25,10 @@ void AMcpSampleGameMode::BeginPlay()
 	{
 		return;
 	}
-	bool bHasFeedActor = false;
-	for (TActorIterator<AMcpNewsFeedActor> It(World); It; ++It)
+	bool bHasFeedActor;
 	{
-		bHasFeedActor = true;
-		break;
+		TActorIterator<AMcpNewsFeedActor> It(World);
+		bHasFeedActor = !!It;
 	}
 	if (!bHasFeedActor)
 	{
@@ -37,11 +36,10 @@ void AMcpSampleGameMode::BeginPlay()
 	}
 
 	// Idempotent code-generated showcase scene (no editor-time map changes).
-	bool bHasEnvironment = false;
-	for (TActorIterator<AMcpShowcaseEnvironment> It(World); It; ++It)
+	bool bHasEnvironment;
 	{
-		bHasEnvironment = true;
-		break;
+		TActorIterator<AMcpShowcaseEnvironment> It(World);
+		bHasEnvironment = !!It;
 	}
 	if (!bHasEnvironment)
 	{

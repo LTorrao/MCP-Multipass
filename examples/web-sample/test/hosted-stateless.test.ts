@@ -235,120 +235,6 @@ async function startFakeGithubMcp(): Promise<FakeGithubMcp> {
   };
 }
 
-interface FakeStackOverflowMcp {
-  baseUrl: string;
-  seenTokens: string[];
-  searchArgs: Array<{ token: string; args: Record<string, unknown> }>;
-  stop(): Promise<void>;
-}
-
-async function startFakeStackOverflowMcp(): Promise<FakeStackOverflowMcp> {
-  const seenTokens: string[] = [];
-  const searchArgs: Array<{ token: string; args: Record<string, unknown> }> = [];
-  const server = createServer(async (req, res) => {
-    const url = new URL(req.url ?? "/", "http://127.0.0.1");
-    if (url.pathname !== "/") {
-      jsonResponse(res, 404, { error: "not_found" });
-      return;
-    }
-    if (req.method === "DELETE") {
-      res.writeHead(204);
-      res.end();
-      return;
-    }
-    if (req.method !== "POST") {
-      jsonResponse(res, 405, { error: "method_not_allowed" }, { allow: "POST, DELETE" });
-      return;
-    }
-    const authorization = req.headers.authorization;
-    if (typeof authorization !== "string" || !authorization.startsWith("Bearer ")) {
-      jsonResponse(res, 401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
-      return;
-    }
-    const token = authorization.slice("Bearer ".length);
-    if (token === "bad-token") {
-      jsonResponse(res, 401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
-      return;
-    }
-    if (!seenTokens.includes(token)) seenTokens.push(token);
-    const message = JSON.parse((await readBody(req)).toString("utf8")) as Record<string, unknown>;
-    if (!Object.prototype.hasOwnProperty.call(message, "id")) {
-      res.writeHead(202);
-      res.end();
-      return;
-    }
-    const id = message.id;
-    const method = message.method;
-    if (method === "initialize") {
-      jsonResponse(res, 200, {
-        jsonrpc: "2.0",
-        id,
-        result: {
-          protocolVersion: "2025-03-26",
-          capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: "fake-stackoverflow-mcp", version: "1.0.0" },
-        },
-      });
-      return;
-    }
-    if (method === "tools/list") {
-      jsonResponse(res, 200, {
-        jsonrpc: "2.0",
-        id,
-        result: {
-          tools: [
-            {
-              name: "so_search",
-              description: "Lexical search over Stack Overflow questions",
-              inputSchema: {
-                type: "object",
-                properties: {
-                  query: { type: "string" },
-                  sort: { type: "string" },
-                  order: { type: "string" },
-                  limit: { type: "number" },
-                },
-              },
-            },
-          ],
-        },
-      });
-      return;
-    }
-    if (method === "tools/call") {
-      const params = (message.params ?? {}) as Record<string, unknown>;
-      const name = String(params.name ?? "");
-      const args = (params.arguments ?? {}) as Record<string, unknown>;
-      if (name === "so_search") {
-        searchArgs.push({ token, args });
-        const posts = Array.from({ length: 12 }, (_, index) => ({
-          question_id: 1000 + index,
-          title: `Question ${index + 1} for ${token}`,
-          url: `https://stackoverflow.com/questions/${1000 + index}`,
-          last_activity_date: `2026-12-18T11:${String(index + 1).padStart(2, "0")}:00Z`,
-          excerpt: `Excerpt for ${token}`,
-        }));
-        jsonResponse(res, 200, {
-          jsonrpc: "2.0",
-          id,
-          result: { content: [{ type: "text", text: JSON.stringify(posts) }] },
-        });
-        return;
-      }
-    }
-    jsonResponse(res, 200, { jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } });
-  });
-  const baseUrl = await listen(server);
-  return {
-    baseUrl,
-    seenTokens,
-    searchArgs,
-    stop: async () => {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    },
-  };
-}
-
 function githubEnv(oauthBaseUrl: string, mcpBaseUrl: string): Record<string, string> {
   return {
     GITHUB_DEVICE_CODE_URL: `${oauthBaseUrl}/login/device/code`,
@@ -471,64 +357,6 @@ test("stateless GitHub repositories use the bearer token and never mix users", a
   }
 });
 
-test("stateless Stack Overflow search uses the bearer token and schema-derived args", async () => {
-  const so = await startFakeStackOverflowMcp();
-  const vaultRoot = await mkdtemp(join(tmpdir(), "web-sample-stateless-so-"));
-  const handler = createHostedStatelessUserHandler({
-    origin,
-    env: { STACKOVERFLOW_MCP_URL: `${so.baseUrl}/`, HOSTED_USER_VAULT_DIR: join(vaultRoot, "vault") },
-  });
-  try {
-    const searchA = await handler(
-      request("POST", "/api/user/stackoverflow/search", {
-        bearer: "so-token-a",
-        body: JSON.stringify({ query: "typescript" }),
-      }),
-    );
-    assert.equal(searchA.status, 200);
-    const bodyA = await jsonBody(searchA);
-    assert.equal(bodyA.posts.length, 10);
-    for (const post of bodyA.posts) assert.ok(String(post.title).includes("so-token-a"));
-    assert.equal(so.searchArgs.length, 1);
-    assert.equal(so.searchArgs[0]?.token, "so-token-a");
-    assert.equal(so.searchArgs[0]?.args.query, "typescript");
-    assert.equal(so.searchArgs[0]?.args.order, "desc");
-    assert.equal(so.searchArgs[0]?.args.limit, 10);
-
-    const searchB = await handler(
-      request("POST", "/api/user/stackoverflow/search", {
-        bearer: "so-token-b",
-        body: JSON.stringify({ query: "javascript" }),
-      }),
-    );
-    assert.equal(searchB.status, 200);
-    const bodyB = await jsonBody(searchB);
-    for (const post of bodyB.posts) assert.ok(String(post.title).includes("so-token-b"));
-    assert.equal(JSON.stringify(bodyB).includes("so-token-a"), false);
-    assert.equal(so.searchArgs[1]?.args.query, "javascript");
-
-    // Missing, malformed and provider-rejected tokens are 401 without echoing the token.
-    const missing = await handler(
-      request("POST", "/api/user/stackoverflow/search", { body: JSON.stringify({ query: "typescript" }) }),
-    );
-    assert.equal(missing.status, 401);
-    assert.deepEqual(await jsonBody(missing), { error: "unauthorized" });
-
-    const rejected = await handler(
-      request("POST", "/api/user/stackoverflow/search", {
-        bearer: "bad-token",
-        body: JSON.stringify({ query: "typescript" }),
-      }),
-    );
-    assert.equal(rejected.status, 401);
-    assert.equal((await rejected.text()).includes("bad-token"), false);
-    assert.equal(existsSync(join(vaultRoot, "vault")), false);
-  } finally {
-    await so.stop();
-    await rm(vaultRoot, { recursive: true, force: true });
-  }
-});
-
 test("stateless handler enforces exact origin, methods and JSON request bodies", async () => {
   const mcp = await startFakeGithubMcp();
   const handler = createHostedStatelessUserHandler({
@@ -597,26 +425,6 @@ test("stateless handler enforces exact origin, methods and JSON request bodies",
       request("POST", "/api/user/github/device/poll", { body: JSON.stringify({}) }),
     );
     assert.equal(missingDeviceCode.status, 400);
-
-    // Stack Overflow search rejects missing/wrong content type, malformed JSON and missing query.
-    for (const contentType of [null, "text/plain"]) {
-      const response = await handler(
-        request("POST", "/api/user/stackoverflow/search", {
-          bearer: "so-token-a",
-          contentType,
-          body: JSON.stringify({ query: "typescript" }),
-        }),
-      );
-      assert.equal(response.status, 400);
-    }
-    const malformedSearch = await handler(
-      request("POST", "/api/user/stackoverflow/search", { bearer: "so-token-a", body: "{" }),
-    );
-    assert.equal(malformedSearch.status, 400);
-    const missingQuery = await handler(
-      request("POST", "/api/user/stackoverflow/search", { bearer: "so-token-a", body: JSON.stringify({}) }),
-    );
-    assert.equal(missingQuery.status, 400);
   } finally {
     await mcp.stop();
   }
@@ -624,30 +432,20 @@ test("stateless handler enforces exact origin, methods and JSON request bodies",
 
 test("stateless handler creates no vault directory across sequential provider calls", async () => {
   const mcp = await startFakeGithubMcp();
-  const so = await startFakeStackOverflowMcp();
   const vaultRoot = await mkdtemp(join(tmpdir(), "web-sample-stateless-empty-"));
   const vaultDir = join(vaultRoot, "vault");
   const handler = createHostedStatelessUserHandler({
     origin,
     env: {
       GITHUB_MCP_URL: `${mcp.baseUrl}/mcp`,
-      STACKOVERFLOW_MCP_URL: `${so.baseUrl}/`,
       HOSTED_USER_VAULT_DIR: vaultDir,
     },
   });
   try {
     const a = await handler(request("GET", "/api/user/github/repos", { bearer: "user-a-token" }));
     const b = await handler(request("GET", "/api/user/github/repos", { bearer: "user-b-token" }));
-    const c = await handler(
-      request("POST", "/api/user/stackoverflow/search", {
-        bearer: "user-c-token",
-        body: JSON.stringify({ query: "mcp" }),
-      }),
-    );
     assert.equal((await jsonBody(a)).login, "user-user-a-token");
     assert.equal((await jsonBody(b)).login, "user-user-b-token");
-    assert.ok((await jsonBody(c)).posts.every((post: Record<string, unknown>) =>
-      String(post.title).includes("user-c-token")));
     assert.equal(existsSync(vaultDir), false);
     assert.deepEqual(await readdir(vaultRoot), []);
     const rejected = await handler(request("GET", "/api/user/github/repos", { bearer: "bad-token" }));
@@ -657,7 +455,6 @@ test("stateless handler creates no vault directory across sequential provider ca
     assert.deepEqual(await readdir(vaultRoot), []);
   } finally {
     await mcp.stop();
-    await so.stop();
     await rm(vaultRoot, { recursive: true, force: true });
   }
 });

@@ -1,11 +1,9 @@
-import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { TokenVault } from "../../../../packages/token-vault/src/index.ts";
 import type { StoredTokenSet, TokenVaultOptions } from "../../../../packages/token-vault/src/index.ts";
 import { Multipass } from "../../../../packages/sdk-js/src/index.ts";
-import type { ConnectOptions } from "../../../../packages/sdk-js/src/index.ts";
-import type { BlogHost, GithubHomeState, StackOverflowHomeState } from "../blog.ts";
+import type { BlogHost, GithubHomeState } from "../blog.ts";
 import {
   ensureGithubConnection,
   GITHUB_CONNECTION_ID,
@@ -15,24 +13,15 @@ import {
   startGithubDeviceFlow,
 } from "../github.ts";
 import type { GithubDeviceFlowState, GithubDevicePollResult, RepositorySummary } from "../github.ts";
-import {
-  loadStackOverflowHomeState,
-  resolveStackOverflowMcpUrl,
-  STACKOVERFLOW_CONNECTION_ID,
-} from "../stackoverflow.ts";
-import type { StackOverflowPostSummary } from "../stackoverflow.ts";
 import { createHostedSessionHandler, userSessionDigest } from "./session.ts";
 import type { HostedSessionStore } from "./session.ts";
 
 const sessionPath = "/api/user/session";
 const githubSigninPath = "/api/user/github/signin";
 const githubReposPath = "/api/user/github/repos";
-const stackOverflowSigninPath = "/api/user/stackoverflow/signin";
-const stackOverflowPostsPath = "/api/user/stackoverflow/posts";
 const idPattern = /^[A-Za-z0-9_-]{1,128}$/;
 const appName = "MCP Multipass Web Sample (hosted user)";
-const providers = [GITHUB_CONNECTION_ID, STACKOVERFLOW_CONNECTION_ID] as const;
-const publicStackOverflowError = "Stack Overflow is unavailable right now. Try again in a moment.";
+const providers = [GITHUB_CONNECTION_ID] as const;
 
 /**
  * Vault key holding one user's tokens for one provider. Session digests and
@@ -80,11 +69,6 @@ class UserScopedVault extends TokenVault {
   }
 }
 
-interface UserAttempt {
-  id: string;
-  status: "pending" | "connected" | "failed";
-}
-
 interface UserRecord {
   digest: string;
   revoked: boolean;
@@ -92,8 +76,7 @@ interface UserRecord {
   githubFlows: Map<string, GithubDeviceFlowState>;
   vault: TokenVault;
   multipass: Multipass;
-  attempts: Map<string, UserAttempt>;
-  cache: { github?: RepositorySummary[]; stackoverflow?: StackOverflowPostSummary[] };
+  cache: { github?: RepositorySummary[] };
 }
 
 function response(status: number, body: Record<string, unknown>, extra?: HeadersInit): Response {
@@ -144,7 +127,6 @@ export function createHostedUserHandler(options: HostedUserOptions) {
       githubFlows: new Map(),
       vault,
       multipass,
-      attempts: new Map(),
       cache: {},
     };
     users.set(digest, record);
@@ -196,7 +178,6 @@ export function createHostedUserHandler(options: HostedUserOptions) {
     if (record) {
       record.revoked = true;
       record.githubFlows.clear();
-      record.attempts.clear();
       record.cache = {};
       await disconnectAll(record);
     }
@@ -305,100 +286,6 @@ export function createHostedUserHandler(options: HostedUserOptions) {
     return response(200, { ...state });
   }
 
-  async function startStackOverflowSignIn(record: UserRecord): Promise<Response> {
-    const attemptId = randomUUID();
-    const attempt: UserAttempt = { id: attemptId, status: "pending" };
-    record.attempts.set(attemptId, attempt);
-    record.cache.stackoverflow = undefined;
-
-    let settleAuthorize: ((authorizationUrl: string) => void) | null = null;
-    const authorizeReady = new Promise<string>((resolve) => {
-      settleAuthorize = resolve;
-    });
-    const connectOptions: ConnectOptions = {
-      connectionId: STACKOVERFLOW_CONNECTION_ID,
-      authorize: async (authorizationUrl: string) => {
-        settleAuthorize?.(authorizationUrl);
-      },
-    };
-    const clientId = env.STACKOVERFLOW_CLIENT_ID?.trim();
-    if (clientId !== undefined && clientId.length > 0) {
-      const clientSecret = env.STACKOVERFLOW_CLIENT_SECRET?.trim();
-      connectOptions.client =
-        clientSecret !== undefined && clientSecret.length > 0 ? { clientId, clientSecret } : { clientId };
-    }
-
-    const connectPromise = record.multipass
-      .connect(resolveStackOverflowMcpUrl(env), connectOptions)
-      .then(async (connectionId) => {
-        if (!isActive(record)) {
-          await revokeProviderGrant(record, STACKOVERFLOW_CONNECTION_ID);
-          attempt.status = "failed";
-          return connectionId;
-        }
-        if (!record.metadata.has(connectionId)) {
-          record.metadata.set(connectionId, {
-            id: connectionId,
-            label: STACKOVERFLOW_CONNECTION_ID,
-            connectedAt: Date.now(),
-          });
-        }
-        record.cache.stackoverflow = undefined;
-        attempt.status = "connected";
-        return connectionId;
-      })
-      .catch(async (error: unknown) => {
-        attempt.status = "failed";
-        if (!isActive(record)) await revokeProviderGrant(record, STACKOVERFLOW_CONNECTION_ID);
-        throw error;
-      });
-    // The connect may keep running after the response; never surface an unhandled rejection.
-    void connectPromise.catch(() => undefined);
-
-    const outcome = await Promise.race([
-      connectPromise.then(
-        (connectionId) => ({ kind: "connected" as const, connectionId }),
-        (error: unknown) => ({ kind: "error" as const, error }),
-      ),
-      authorizeReady.then((authorizationUrl) => ({ kind: "authorization" as const, authorizationUrl })),
-    ]);
-
-    if (outcome.kind === "authorization") {
-      return response(200, {
-        status: "authorization_required",
-        attemptId,
-        authorizationUrl: outcome.authorizationUrl,
-      });
-    }
-    if (outcome.kind === "error") {
-      record.attempts.delete(attemptId);
-      return response(502, { error: publicStackOverflowError });
-    }
-    return response(200, { status: "connected", attemptId });
-  }
-
-  function stackOverflowAttempt(record: UserRecord, attemptId: string): Response {
-    if (!idPattern.test(attemptId)) return response(404, { error: "attempt_not_found" });
-    const attempt = record.attempts.get(attemptId);
-    if (!attempt) return response(404, { error: "attempt_not_found" });
-    return response(200, { attemptId, status: attempt.status });
-  }
-
-  async function stackOverflowPosts(record: UserRecord): Promise<Response> {
-    if (record.cache.stackoverflow !== undefined) {
-      return response(200, { configured: true, connected: true, posts: record.cache.stackoverflow });
-    }
-    let state: StackOverflowHomeState;
-    try {
-      state = await loadStackOverflowHomeState(hostView(record));
-    } catch {
-      return response(502, { error: publicStackOverflowError });
-    }
-    if (!isActive(record)) return response(401, { error: "session_required" });
-    if (state.connected) record.cache.stackoverflow = state.posts;
-    return response(200, { ...state });
-  }
-
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     if (url.protocol !== "https:" || url.origin !== origin) {
@@ -408,11 +295,10 @@ export function createHostedUserHandler(options: HostedUserOptions) {
     if (path === sessionPath) return await handleSession(request);
 
     const githubFlowId = segmentAfter(githubSigninPath, path);
-    const stackOverflowAttemptId = segmentAfter(stackOverflowSigninPath, path);
 
     let allowed: "GET" | "POST" | null = null;
-    if (path === githubSigninPath || path === stackOverflowSigninPath || githubFlowId !== null) allowed = "POST";
-    else if (path === githubReposPath || path === stackOverflowPostsPath || stackOverflowAttemptId !== null) allowed = "GET";
+    if (path === githubSigninPath || githubFlowId !== null) allowed = "POST";
+    else if (path === githubReposPath) allowed = "GET";
     if (allowed === null) return response(404, { error: "not_found" });
     if (request.method !== allowed) {
       return response(405, { error: "method_not_allowed" }, { Allow: allowed });
@@ -428,9 +314,6 @@ export function createHostedUserHandler(options: HostedUserOptions) {
     if (path === githubSigninPath) return await startGithubSignIn(record);
     if (githubFlowId !== null) return await pollGithubSignIn(record, githubFlowId);
     if (path === githubReposPath) return await githubRepos(record);
-    if (path === stackOverflowSigninPath) return await startStackOverflowSignIn(record);
-    if (stackOverflowAttemptId !== null) return stackOverflowAttempt(record, stackOverflowAttemptId);
-    if (path === stackOverflowPostsPath) return await stackOverflowPosts(record);
     return response(404, { error: "not_found" });
   };
 }

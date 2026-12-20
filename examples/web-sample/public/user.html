@@ -23,8 +23,8 @@
       <section class="blog-intro">
         <h1>Daily things over MCP</h1>
         <p>
-          This hosted demo loads live data over MCP from GitHub and Stack Overflow with your own accounts.
-          Tokens stay in this browser tab only; the server stores nothing.
+          This hosted demo loads live data over MCP from GitHub, Hugging Face, Bluesky and Hacker News.
+          Sign in with your own GitHub account for repositories; tokens stay in this browser tab only and the server stores nothing.
         </p>
       </section>
       <div class="service-grid">
@@ -59,28 +59,16 @@
           <p class="hint" id="bluesky-status">Loading trending topics over MCPâ€¦</p>
           <ul id="bluesky-list" class="cards"></ul>
         </section>
-        <section class="stackoverflow-section" id="stackoverflow-section" aria-label="Stack Overflow activity">
-          <h2>Recent Stack Overflow activity</h2>
-          <p class="hint">
-            Sign in to Stack Overflow and search public questions through the Stack Overflow MCP server.
-          </p>
-          <button id="stackoverflow-sign-in" type="button">Sign in with Stack Overflow</button>
-          <p id="stackoverflow-message" class="message" role="status"></p>
-          <div id="stackoverflow-search" class="hidden">
-            <form id="stackoverflow-search-form" class="search-form">
-              <label for="stackoverflow-query">Search questions</label>
-              <input id="stackoverflow-query" name="query" type="search" required />
-              <button type="submit">Search</button>
-            </form>
-            <p id="stackoverflow-search-status" class="hint"></p>
-            <ul id="stackoverflow-results" class="cards"></ul>
-          </div>
+        <section class="hackernews-section" id="hackernews-section" aria-label="Hacker News top stories">
+          <h2>Top stories on Hacker News</h2>
+          <p class="hint" id="hackernews-status">Loading top stories over MCP…</p>
+          <ul id="hackernews-list" class="cards"></ul>
         </section>
       </div>
     </main>
 
     <footer class="site-footer">
-      <p>GitHub and Stack Overflow data is loaded over MCP through MCP Multipass. No AI model or AI service is involved.</p>
+      <p>GitHub, Hugging Face, Bluesky and Hacker News data is loaded over MCP through MCP Multipass. No AI model or AI service is involved.</p>
     </footer>
 
     <script src="/user.js" defer></script>

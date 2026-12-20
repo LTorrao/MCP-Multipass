@@ -1,6 +1,10 @@
 /* Hosted-user page additions. Linked after /styles.css, which supplies the shared
    layout, header and the home service-grid skin. */
 
+.blog-main-wide > .service-grid > .hackernews-section {
+  --card-tone: #ff6600;
+}
+
 .hidden {
   display: none !important;
 }

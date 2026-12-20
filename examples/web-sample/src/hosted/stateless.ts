@@ -14,32 +14,18 @@ import {
   resolveGithubMcpUrl,
 } from "../github.ts";
 import type { RepositorySummary } from "../github.ts";
-import {
-  resolveStackOverflowMcpUrl,
-  STACKOVERFLOW_CONNECTION_ID,
-  STACKOVERFLOW_POSTS_LIMIT,
-} from "../stackoverflow.ts";
-import type { StackOverflowPostSummary } from "../stackoverflow.ts";
-import {
-  createStackOverflowAuthorizationRequest,
-  exchangeStackOverflowCode,
-  isStackOverflowProviderRejection,
-  resolveStackOverflowOAuthConfig,
-} from "./stackoverflow-signin.ts";
 import type { BlogHost } from "../blog.ts";
 import { loadHuggingFacePapers } from "../huggingface.ts";
 import { loadBlueskyHomeState } from "../bluesky.ts";
+import { loadHackerNewsHomeState } from "./hackernews.ts";
 
 const deviceStartPath = "/api/user/github/device/start";
 const devicePollPath = "/api/user/github/device/poll";
 const githubReposPath = "/api/user/github/repos";
-const stackOverflowSearchPath = "/api/user/stackoverflow/search";
-const stackOverflowSignInStartPath = "/api/user/stackoverflow/signin/start";
-const stackOverflowTokenPath = "/api/user/stackoverflow/token";
 const papersPath = "/api/user/papers";
 const blueskyPath = "/api/user/bluesky";
+const hackerNewsPath = "/api/user/hackernews";
 const appName = "MCP Multipass Web Sample (hosted user stateless)";
-const publicStackOverflowError = "Stack Overflow is unavailable right now. Try again in a moment.";
 
 export interface HostedStatelessUserOptions {
   origin: string;
@@ -172,39 +158,6 @@ function normalizeRepository(item: Record<string, unknown>): RepositorySummary |
   return { name, url, description, pushedAt, stars };
 }
 
-function normalizePost(item: Record<string, unknown>): StackOverflowPostSummary | null {
-  const title =
-    typeof item.title === "string" ? item.title : typeof item.title_html === "string" ? item.title_html : "";
-  if (title.length === 0) return null;
-  const url =
-    typeof item.url === "string"
-      ? item.url
-      : typeof item.link === "string"
-        ? item.link
-        : typeof item.html_url === "string"
-          ? item.html_url
-          : typeof item.question_id === "number"
-            ? `https://stackoverflow.com/questions/${item.question_id}`
-            : "";
-  const activityAt =
-    typeof item.last_activity_date === "string"
-      ? item.last_activity_date
-      : typeof item.last_edit_date === "string"
-        ? item.last_edit_date
-        : typeof item.activity_date === "string"
-          ? item.activity_date
-          : null;
-  const summary =
-    typeof item.excerpt === "string"
-      ? item.excerpt
-      : typeof item.body_excerpt === "string"
-        ? item.body_excerpt
-        : typeof item.summary === "string"
-          ? item.summary
-          : "";
-  return { title, url, activityAt, summary };
-}
-
 /** Per-request Multipass: a rejected bearer token never starts an OAuth or registration flow. */
 class StatelessMultipass extends Multipass {
   override async _authorizeConnection(): Promise<never> {
@@ -316,6 +269,26 @@ async function loadBlueskyTrends(
     return response(200, { trends });
   } catch {
     return response(502, { error: "bluesky_unavailable" });
+  }
+}
+
+async function loadHackerNews(
+  env: Record<string, string | undefined>,
+  fetchFn: typeof fetch,
+): Promise<Response> {
+  try {
+    const state = await withAnonymousFeedHost(env, fetchFn, (host) => loadHackerNewsHomeState(host));
+    if (state.error !== undefined) return response(502, { error: "hackernews_unavailable" });
+    const stories = state.stories.map((story) => {
+      const item: Record<string, unknown> = { title: story.title, url: story.url };
+      if (story.points !== null) item.points = story.points;
+      if (story.comments !== null) item.comments = story.comments;
+      if (story.author !== null) item.author = story.author;
+      return item;
+    });
+    return response(200, { stories });
+  } catch {
+    return response(502, { error: "hackernews_unavailable" });
   }
 }
 
@@ -436,115 +409,6 @@ export function createHostedStatelessUserHandler(options: HostedStatelessUserOpt
     }
   }
 
-  async function searchStackOverflow(token: string, request: Request): Promise<Response> {
-    const parsedBody = await readJsonObject(request);
-    if (parsedBody instanceof Response) return parsedBody;
-    const query = typeof parsedBody.query === "string" ? parsedBody.query : "";
-    if (query.trim().length === 0) return response(400, { error: "invalid_request" });
-    const multipass = perRequestMultipass(env, fetchFn, STACKOVERFLOW_CONNECTION_ID, token);
-    try {
-      const connectionId = await connectWithToken(
-        multipass,
-        resolveStackOverflowMcpUrl(env),
-        STACKOVERFLOW_CONNECTION_ID,
-      );
-      const tools = await multipass.tools.list(connectionId);
-      const searchTool =
-        tools.find((tool) => tool.name === "so_search") ??
-        tools.find((tool) => /search/i.test(tool.name) && /stack/i.test(tool.description ?? ""));
-      if (!searchTool) throw new Error("Stack Overflow MCP server does not expose so_search");
-      const properties =
-        typeof searchTool.inputSchema === "object" && searchTool.inputSchema !== null
-          ? ((searchTool.inputSchema.properties as Record<string, unknown> | undefined) ?? {})
-          : {};
-      const args: Record<string, unknown> = {};
-      if ("query" in properties) args.query = query;
-      if ("sort" in properties) args.sort = "activity";
-      if ("order" in properties) args.order = "desc";
-      for (const key of ["limit", "pageSize", "per_page"]) {
-        if (key in properties) args[key] = STACKOVERFLOW_POSTS_LIMIT;
-      }
-      const result = await multipass.tools.call(connectionId, searchTool.name, args);
-      const parsed = parseJson(resultText(result), searchTool.name) as
-        | Record<string, unknown>
-        | unknown[]
-        | null;
-      const items = Array.isArray(parsed)
-        ? parsed
-        : Array.isArray((parsed as Record<string, unknown> | null)?.items)
-          ? ((parsed as Record<string, unknown>).items as unknown[])
-          : Array.isArray((parsed as Record<string, unknown> | null)?.questions)
-            ? ((parsed as Record<string, unknown>).questions as unknown[])
-            : [];
-      const posts: StackOverflowPostSummary[] = [];
-      for (const item of items) {
-        if (typeof item !== "object" || item === null) continue;
-        const post = normalizePost(item as Record<string, unknown>);
-        if (post) posts.push(post);
-      }
-      return response(200, { posts: posts.slice(0, STACKOVERFLOW_POSTS_LIMIT) });
-    } catch (error) {
-      if (isProviderAuthFailure(error)) return response(401, { error: "provider_unauthorized" });
-      return response(502, { error: publicStackOverflowError });
-    } finally {
-      try {
-        await multipass.disconnect(STACKOVERFLOW_CONNECTION_ID);
-      } catch {
-        // The per-request connection is discarded either way.
-      }
-    }
-  }
-
-  async function startStackOverflowSignIn(): Promise<Response> {
-    let config;
-    try {
-      config = await resolveStackOverflowOAuthConfig(env, fetchFn);
-    } catch {
-      return response(503, { error: "stackoverflow_signin_unavailable" });
-    }
-    const request = createStackOverflowAuthorizationRequest(config, `${origin}/user.html`);
-    return response(200, { ...request });
-  }
-
-  async function exchangeStackOverflowToken(request: Request): Promise<Response> {
-    const parsedBody = await readJsonObject(request);
-    if (parsedBody instanceof Response) return parsedBody;
-    const code = typeof parsedBody.code === "string" ? parsedBody.code : "";
-    const codeVerifier = typeof parsedBody.code_verifier === "string" ? parsedBody.code_verifier : "";
-    const redirectUri = typeof parsedBody.redirect_uri === "string" ? parsedBody.redirect_uri : "";
-    const state = parsedBody.state;
-    if (code.length === 0 || codeVerifier.length === 0 || redirectUri.length === 0) {
-      return response(400, { error: "invalid_request" });
-    }
-    if (redirectUri !== `${origin}/user.html`) {
-      return response(400, { error: "invalid_request" });
-    }
-    if (state !== undefined && (typeof state !== "string" || state.length === 0)) {
-      return response(400, { error: "invalid_request" });
-    }
-    let config;
-    try {
-      config = await resolveStackOverflowOAuthConfig(env, fetchFn);
-    } catch {
-      return response(503, { error: "stackoverflow_signin_unavailable" });
-    }
-    let tokens;
-    try {
-      tokens = await exchangeStackOverflowCode(config, { code, redirectUri, codeVerifier }, fetchFn);
-    } catch (error) {
-      if (isStackOverflowProviderRejection(error)) return response(401, { error: "provider_unauthorized" });
-      return response(502, { error: publicStackOverflowError });
-    }
-    const result: Record<string, unknown> = {
-      access_token: tokens.access_token,
-      token_type: tokens.token_type,
-    };
-    if (typeof tokens.expires_in === "number") result.expires_in = tokens.expires_in;
-    if (typeof tokens.refresh_token === "string") result.refresh_token = tokens.refresh_token;
-    if (typeof tokens.scope === "string") result.scope = tokens.scope;
-    return response(200, result);
-  }
-
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     if (url.protocol !== "https:" || url.origin !== origin) {
@@ -552,15 +416,14 @@ export function createHostedStatelessUserHandler(options: HostedStatelessUserOpt
     }
     const path = url.pathname;
     let allowed: "GET" | "POST" | null = null;
-    if (
-      path === deviceStartPath ||
-      path === devicePollPath ||
-      path === stackOverflowSearchPath ||
-      path === stackOverflowSignInStartPath ||
-      path === stackOverflowTokenPath
-    ) {
+    if (path === deviceStartPath || path === devicePollPath) {
       allowed = "POST";
-    } else if (path === githubReposPath || path === papersPath || path === blueskyPath) {
+    } else if (
+      path === githubReposPath ||
+      path === papersPath ||
+      path === blueskyPath ||
+      path === hackerNewsPath
+    ) {
       allowed = "GET";
     }
     if (allowed === null) return response(404, { error: "not_found" });
@@ -578,15 +441,9 @@ export function createHostedStatelessUserHandler(options: HostedStatelessUserOpt
       if (token instanceof Response) return token;
       return await loadGithubRepos(token);
     }
-    if (path === stackOverflowSearchPath) {
-      const token = requireBearer(request);
-      if (token instanceof Response) return token;
-      return await searchStackOverflow(token, request);
-    }
-    if (path === stackOverflowSignInStartPath) return await startStackOverflowSignIn();
-    if (path === stackOverflowTokenPath) return await exchangeStackOverflowToken(request);
     if (path === papersPath) return await loadPapers(env, fetchFn);
     if (path === blueskyPath) return await loadBlueskyTrends(env, fetchFn);
+    if (path === hackerNewsPath) return await loadHackerNews(env, fetchFn);
     return response(404, { error: "not_found" });
   };
 }

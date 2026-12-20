@@ -14,10 +14,10 @@ function resolveKeyMaterial(value) {
     if (value.length === 32) return value;
     return createHash("sha256").update(value).digest();
   }
-  const trimmed2 = value.trim();
-  const decoded = Buffer.from(trimmed2, "base64");
+  const trimmed = value.trim();
+  const decoded = Buffer.from(trimmed, "base64");
   if (decoded.length === 32) return decoded;
-  return createHash("sha256").update(trimmed2).digest();
+  return createHash("sha256").update(trimmed).digest();
 }
 var TokenVault = class {
   _key;
@@ -194,10 +194,10 @@ var DiscoveryError = class extends Error {
   }
 };
 function parseWwwAuthenticate(header) {
-  const trimmed2 = header.trim();
-  const spaceIndex = trimmed2.indexOf(" ");
-  const scheme = spaceIndex === -1 ? trimmed2 : trimmed2.slice(0, spaceIndex);
-  const rest = spaceIndex === -1 ? "" : trimmed2.slice(spaceIndex + 1);
+  const trimmed = header.trim();
+  const spaceIndex = trimmed.indexOf(" ");
+  const scheme = spaceIndex === -1 ? trimmed : trimmed.slice(0, spaceIndex);
+  const rest = spaceIndex === -1 ? "" : trimmed.slice(spaceIndex + 1);
   const params = {};
   const pattern = /([A-Za-z0-9_.-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^,\s]+))/g;
   let match;
@@ -1387,137 +1387,6 @@ function publicGithubError(error) {
   return "GitHub is unavailable right now. Try again in a moment.";
 }
 
-// src/stackoverflow.ts
-var STACKOVERFLOW_CONNECTION_ID = "stackoverflow";
-var STACKOVERFLOW_MCP_URL = "https://mcp.stackoverflow.com/";
-var STACKOVERFLOW_POSTS_LIMIT = 10;
-function resolveStackOverflowMcpUrl(env) {
-  const configured = env.STACKOVERFLOW_MCP_URL?.trim();
-  return configured !== void 0 && configured.length > 0 ? configured : STACKOVERFLOW_MCP_URL;
-}
-
-// src/hosted/stackoverflow-signin.ts
-var providerRejectionCodes = /* @__PURE__ */ new Set([
-  "invalid_request",
-  "invalid_client",
-  "invalid_grant",
-  "invalid_scope",
-  "unauthorized_client",
-  "unsupported_grant_type",
-  "access_denied",
-  "invalid_code"
-]);
-var StackOverflowSignInUnavailableError = class extends Error {
-  constructor(message = "Stack Overflow sign-in is unavailable") {
-    super(message);
-    this.name = "StackOverflowSignInUnavailableError";
-  }
-};
-function trimmed(value) {
-  return typeof value === "string" ? value.trim() : "";
-}
-function parseScopes(value) {
-  return value.split(/[\s,]+/).map((scope) => scope.trim()).filter((scope) => scope.length > 0);
-}
-function allowedEndpoint(value) {
-  try {
-    return assertAllowedEndpoint(value, { allowLoopback: true }).toString();
-  } catch {
-    throw new StackOverflowSignInUnavailableError("Stack Overflow OAuth endpoint is not an allowed URL");
-  }
-}
-async function resolveStackOverflowOAuthConfig(env, fetchFn) {
-  const clientId = trimmed(env.STACKOVERFLOW_CLIENT_ID);
-  const clientSecret = trimmed(env.STACKOVERFLOW_CLIENT_SECRET);
-  const envScopes = trimmed(env.STACKOVERFLOW_SCOPES);
-  const configuredAuthorization = trimmed(env.STACKOVERFLOW_AUTHORIZATION_URL);
-  const configuredToken = trimmed(env.STACKOVERFLOW_TOKEN_URL);
-  if (configuredAuthorization.length > 0 || configuredToken.length > 0) {
-    if (configuredAuthorization.length === 0 || configuredToken.length === 0 || clientId.length === 0) {
-      throw new StackOverflowSignInUnavailableError("Stack Overflow OAuth endpoints or client id are incomplete");
-    }
-    return {
-      authorizationEndpoint: allowedEndpoint(configuredAuthorization),
-      tokenEndpoint: allowedEndpoint(configuredToken),
-      clientId,
-      ...clientSecret.length > 0 ? { clientSecret } : {},
-      ...envScopes.length > 0 ? { scopes: parseScopes(envScopes) } : {}
-    };
-  }
-  if (clientId.length === 0) {
-    throw new StackOverflowSignInUnavailableError("Stack Overflow OAuth client id is not configured");
-  }
-  let authorizationEndpoint;
-  let tokenEndpoint;
-  let discoveredScopes = [];
-  try {
-    const resourceMetadata = await discoverProtectedResourceMetadata(resolveStackOverflowMcpUrl(env), {
-      fetchImpl: fetchFn,
-      allowLoopback: true
-    });
-    const issuer = resourceMetadata.authorization_servers[0];
-    if (issuer === void 0 || issuer.length === 0) {
-      throw new StackOverflowSignInUnavailableError(
-        "Stack Overflow metadata does not advertise an authorization server"
-      );
-    }
-    const serverMetadata = await discoverAuthorizationServerMetadata(issuer, {
-      fetchImpl: fetchFn,
-      allowLoopback: true
-    });
-    authorizationEndpoint = allowedEndpoint(serverMetadata.authorization_endpoint);
-    tokenEndpoint = allowedEndpoint(serverMetadata.token_endpoint);
-    if (Array.isArray(serverMetadata.scopes_supported)) {
-      discoveredScopes = serverMetadata.scopes_supported.filter(
-        (scope) => typeof scope === "string" && scope.length > 0
-      );
-    }
-  } catch (error) {
-    if (error instanceof StackOverflowSignInUnavailableError) throw error;
-    if (error instanceof DiscoveryError) {
-      throw new StackOverflowSignInUnavailableError(`Stack Overflow OAuth metadata is unavailable: ${error.message}`);
-    }
-    throw new StackOverflowSignInUnavailableError("Stack Overflow OAuth metadata is unavailable");
-  }
-  const scopes = envScopes.length > 0 ? parseScopes(envScopes) : discoveredScopes;
-  return {
-    authorizationEndpoint,
-    tokenEndpoint,
-    clientId,
-    ...clientSecret.length > 0 ? { clientSecret } : {},
-    ...scopes.length > 0 ? { scopes } : {}
-  };
-}
-function createStackOverflowAuthorizationRequest(config, redirectUri) {
-  const pkce = generatePkce();
-  const state = generateState();
-  const authorizationUrl = buildAuthorizationUrl({
-    authorizationEndpoint: config.authorizationEndpoint,
-    clientId: config.clientId,
-    redirectUri,
-    state,
-    codeChallenge: pkce.challenge,
-    ...config.scopes !== void 0 && config.scopes.length > 0 ? { scope: config.scopes } : {}
-  });
-  return { authorizationUrl, state, codeVerifier: pkce.verifier, redirectUri };
-}
-function isStackOverflowProviderRejection(error) {
-  if (!(error instanceof OAuthError)) return false;
-  if (error.status === 400 || error.status === 401) return true;
-  return providerRejectionCodes.has(error.code);
-}
-async function exchangeStackOverflowCode(config, params, fetchFn) {
-  return await exchangeAuthorizationCode({
-    tokenEndpoint: config.tokenEndpoint,
-    clientId: config.clientId,
-    ...config.clientSecret !== void 0 ? { clientSecret: config.clientSecret } : {},
-    code: params.code,
-    redirectUri: params.redirectUri,
-    codeVerifier: params.codeVerifier,
-    fetchImpl: fetchFn
-  });
-}
-
 // src/huggingface.ts
 var HUGGINGFACE_CONNECTION_ID = "huggingface";
 var HUGGINGFACE_MCP_URL = "https://huggingface.co/mcp";
@@ -1727,17 +1596,94 @@ async function loadBlueskyHomeState(host) {
   }
 }
 
+// src/hosted/hackernews.ts
+var HACKERNEWS_CONNECTION_ID = "hackernews";
+var HACKERNEWS_MCP_URL = "https://hn.caseyjhand.com/mcp";
+var HACKERNEWS_STORIES_LIMIT = 10;
+function resolveHackerNewsMcpUrl(env) {
+  const configured = env.HN_MCP_URL?.trim();
+  return configured !== void 0 && configured.length > 0 ? configured : HACKERNEWS_MCP_URL;
+}
+async function ensureHackerNewsConnection(host) {
+  const existing = findConnection(host, HACKERNEWS_CONNECTION_ID);
+  if (existing) return existing;
+  const connectionId = await host.multipass.connect(
+    {
+      url: resolveHackerNewsMcpUrl(host.env),
+      id: HACKERNEWS_CONNECTION_ID,
+      name: "Hacker News"
+    },
+    {
+      authorize: async () => {
+        throw new Error("The hosted Hacker News MCP server allows anonymous read access; no sign-in is needed.");
+      }
+    }
+  );
+  if (!host.metadata.has(connectionId)) {
+    host.metadata.set(connectionId, {
+      id: connectionId,
+      label: HACKERNEWS_CONNECTION_ID,
+      connectedAt: Date.now()
+    });
+  }
+  return connectionId;
+}
+function normalizeStory(item) {
+  const title = typeof item.title === "string" ? item.title : "";
+  if (title.length === 0) return null;
+  const id = typeof item.id === "number" || typeof item.id === "string" && item.id.length > 0 ? String(item.id) : "";
+  const explicitUrl = typeof item.url === "string" ? item.url : "";
+  const url = explicitUrl.length > 0 ? explicitUrl : id.length > 0 ? `https://news.ycombinator.com/item?id=${id}` : "";
+  const points = typeof item.score === "number" ? item.score : typeof item.points === "number" ? item.points : null;
+  const comments = typeof item.descendants === "number" ? item.descendants : typeof item.comments === "number" ? item.comments : null;
+  const author = typeof item.by === "string" && item.by.length > 0 ? item.by : typeof item.author === "string" && item.author.length > 0 ? item.author : null;
+  return { title, url, points, comments, author };
+}
+async function loadHackerNewsStories(host, connectionId) {
+  const result = await host.multipass.tools.call(connectionId, "hn_get_stories", {
+    feed: "top",
+    count: HACKERNEWS_STORIES_LIMIT
+  });
+  if (result.isError) throw new Error("hn_get_stories returned an error result");
+  const structured = result.structuredContent;
+  const items = Array.isArray(structured?.stories) ? structured.stories : (() => {
+    const parsed = parseJson(resultText(result), "hn_get_stories");
+    if (Array.isArray(parsed)) return parsed;
+    if (Array.isArray(parsed?.stories)) {
+      return parsed.stories;
+    }
+    return [];
+  })();
+  const stories = [];
+  for (const item of items) {
+    if (typeof item !== "object" || item === null) continue;
+    const story = normalizeStory(item);
+    if (story) stories.push(story);
+  }
+  return stories.slice(0, HACKERNEWS_STORIES_LIMIT);
+}
+async function loadHackerNewsHomeState(host) {
+  try {
+    const connectionId = await ensureHackerNewsConnection(host);
+    const stories = await loadHackerNewsStories(host, connectionId);
+    return { configured: true, stories };
+  } catch {
+    return {
+      configured: true,
+      stories: [],
+      error: "Hacker News is unavailable right now. Try again in a moment."
+    };
+  }
+}
+
 // src/hosted/stateless.ts
 var deviceStartPath = "/api/user/github/device/start";
 var devicePollPath = "/api/user/github/device/poll";
 var githubReposPath = "/api/user/github/repos";
-var stackOverflowSearchPath = "/api/user/stackoverflow/search";
-var stackOverflowSignInStartPath = "/api/user/stackoverflow/signin/start";
-var stackOverflowTokenPath = "/api/user/stackoverflow/token";
 var papersPath = "/api/user/papers";
 var blueskyPath = "/api/user/bluesky";
+var hackerNewsPath = "/api/user/hackernews";
 var appName = "MCP Multipass Web Sample (hosted user stateless)";
-var publicStackOverflowError = "Stack Overflow is unavailable right now. Try again in a moment.";
 var ProviderSignInRequiredError = class extends Error {
   constructor() {
     super("Provider sign-in required");
@@ -1840,14 +1786,6 @@ function normalizeRepository(item) {
   const stars = typeof item.stargazers_count === "number" ? item.stargazers_count : null;
   return { name, url, description, pushedAt, stars };
 }
-function normalizePost(item) {
-  const title = typeof item.title === "string" ? item.title : typeof item.title_html === "string" ? item.title_html : "";
-  if (title.length === 0) return null;
-  const url = typeof item.url === "string" ? item.url : typeof item.link === "string" ? item.link : typeof item.html_url === "string" ? item.html_url : typeof item.question_id === "number" ? `https://stackoverflow.com/questions/${item.question_id}` : "";
-  const activityAt = typeof item.last_activity_date === "string" ? item.last_activity_date : typeof item.last_edit_date === "string" ? item.last_edit_date : typeof item.activity_date === "string" ? item.activity_date : null;
-  const summary = typeof item.excerpt === "string" ? item.excerpt : typeof item.body_excerpt === "string" ? item.body_excerpt : typeof item.summary === "string" ? item.summary : "";
-  return { title, url, activityAt, summary };
-}
 var StatelessMultipass = class extends Multipass {
   async _authorizeConnection() {
     throw new ProviderSignInRequiredError();
@@ -1926,6 +1864,22 @@ async function loadBlueskyTrends2(env, fetchFn) {
     return response(200, { trends });
   } catch {
     return response(502, { error: "bluesky_unavailable" });
+  }
+}
+async function loadHackerNews(env, fetchFn) {
+  try {
+    const state = await withAnonymousFeedHost(env, fetchFn, (host) => loadHackerNewsHomeState(host));
+    if (state.error !== void 0) return response(502, { error: "hackernews_unavailable" });
+    const stories = state.stories.map((story) => {
+      const item = { title: story.title, url: story.url };
+      if (story.points !== null) item.points = story.points;
+      if (story.comments !== null) item.comments = story.comments;
+      if (story.author !== null) item.author = story.author;
+      return item;
+    });
+    return response(200, { stories });
+  } catch {
+    return response(502, { error: "hackernews_unavailable" });
   }
 }
 function createHostedStatelessUserHandler(options) {
@@ -2029,97 +1983,6 @@ function createHostedStatelessUserHandler(options) {
       }
     }
   }
-  async function searchStackOverflow(token, request) {
-    const parsedBody = await readJsonObject(request);
-    if (parsedBody instanceof Response) return parsedBody;
-    const query = typeof parsedBody.query === "string" ? parsedBody.query : "";
-    if (query.trim().length === 0) return response(400, { error: "invalid_request" });
-    const multipass = perRequestMultipass(env, fetchFn, STACKOVERFLOW_CONNECTION_ID, token);
-    try {
-      const connectionId = await connectWithToken(
-        multipass,
-        resolveStackOverflowMcpUrl(env),
-        STACKOVERFLOW_CONNECTION_ID
-      );
-      const tools = await multipass.tools.list(connectionId);
-      const searchTool = tools.find((tool) => tool.name === "so_search") ?? tools.find((tool) => /search/i.test(tool.name) && /stack/i.test(tool.description ?? ""));
-      if (!searchTool) throw new Error("Stack Overflow MCP server does not expose so_search");
-      const properties = typeof searchTool.inputSchema === "object" && searchTool.inputSchema !== null ? searchTool.inputSchema.properties ?? {} : {};
-      const args = {};
-      if ("query" in properties) args.query = query;
-      if ("sort" in properties) args.sort = "activity";
-      if ("order" in properties) args.order = "desc";
-      for (const key of ["limit", "pageSize", "per_page"]) {
-        if (key in properties) args[key] = STACKOVERFLOW_POSTS_LIMIT;
-      }
-      const result = await multipass.tools.call(connectionId, searchTool.name, args);
-      const parsed = parseJson(resultText(result), searchTool.name);
-      const items = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.items) ? parsed.items : Array.isArray(parsed?.questions) ? parsed.questions : [];
-      const posts = [];
-      for (const item of items) {
-        if (typeof item !== "object" || item === null) continue;
-        const post = normalizePost(item);
-        if (post) posts.push(post);
-      }
-      return response(200, { posts: posts.slice(0, STACKOVERFLOW_POSTS_LIMIT) });
-    } catch (error) {
-      if (isProviderAuthFailure(error)) return response(401, { error: "provider_unauthorized" });
-      return response(502, { error: publicStackOverflowError });
-    } finally {
-      try {
-        await multipass.disconnect(STACKOVERFLOW_CONNECTION_ID);
-      } catch {
-      }
-    }
-  }
-  async function startStackOverflowSignIn() {
-    let config;
-    try {
-      config = await resolveStackOverflowOAuthConfig(env, fetchFn);
-    } catch {
-      return response(503, { error: "stackoverflow_signin_unavailable" });
-    }
-    const request = createStackOverflowAuthorizationRequest(config, `${origin}/user.html`);
-    return response(200, { ...request });
-  }
-  async function exchangeStackOverflowToken(request) {
-    const parsedBody = await readJsonObject(request);
-    if (parsedBody instanceof Response) return parsedBody;
-    const code = typeof parsedBody.code === "string" ? parsedBody.code : "";
-    const codeVerifier = typeof parsedBody.code_verifier === "string" ? parsedBody.code_verifier : "";
-    const redirectUri = typeof parsedBody.redirect_uri === "string" ? parsedBody.redirect_uri : "";
-    const state = parsedBody.state;
-    if (code.length === 0 || codeVerifier.length === 0 || redirectUri.length === 0) {
-      return response(400, { error: "invalid_request" });
-    }
-    if (redirectUri !== `${origin}/user.html`) {
-      return response(400, { error: "invalid_request" });
-    }
-    if (state !== void 0 && (typeof state !== "string" || state.length === 0)) {
-      return response(400, { error: "invalid_request" });
-    }
-    let config;
-    try {
-      config = await resolveStackOverflowOAuthConfig(env, fetchFn);
-    } catch {
-      return response(503, { error: "stackoverflow_signin_unavailable" });
-    }
-    let tokens;
-    try {
-      tokens = await exchangeStackOverflowCode(config, { code, redirectUri, codeVerifier }, fetchFn);
-    } catch (error) {
-      if (isStackOverflowProviderRejection(error)) return response(401, { error: "provider_unauthorized" });
-      return response(502, { error: publicStackOverflowError });
-    }
-    const result = {
-      access_token: tokens.access_token,
-      token_type: tokens.token_type
-    };
-    if (typeof tokens.expires_in === "number") result.expires_in = tokens.expires_in;
-    if (typeof tokens.refresh_token === "string") result.refresh_token = tokens.refresh_token;
-    if (typeof tokens.scope === "string") result.scope = tokens.scope;
-    return response(200, result);
-  }
   return async (request) => {
     const url = new URL(request.url);
     if (url.protocol !== "https:" || url.origin !== origin) {
@@ -2127,9 +1990,9 @@ function createHostedStatelessUserHandler(options) {
     }
     const path = url.pathname;
     let allowed = null;
-    if (path === deviceStartPath || path === devicePollPath || path === stackOverflowSearchPath || path === stackOverflowSignInStartPath || path === stackOverflowTokenPath) {
+    if (path === deviceStartPath || path === devicePollPath) {
       allowed = "POST";
-    } else if (path === githubReposPath || path === papersPath || path === blueskyPath) {
+    } else if (path === githubReposPath || path === papersPath || path === blueskyPath || path === hackerNewsPath) {
       allowed = "GET";
     }
     if (allowed === null) return response(404, { error: "not_found" });
@@ -2146,15 +2009,9 @@ function createHostedStatelessUserHandler(options) {
       if (token instanceof Response) return token;
       return await loadGithubRepos(token);
     }
-    if (path === stackOverflowSearchPath) {
-      const token = requireBearer(request);
-      if (token instanceof Response) return token;
-      return await searchStackOverflow(token, request);
-    }
-    if (path === stackOverflowSignInStartPath) return await startStackOverflowSignIn();
-    if (path === stackOverflowTokenPath) return await exchangeStackOverflowToken(request);
     if (path === papersPath) return await loadPapers(env, fetchFn);
     if (path === blueskyPath) return await loadBlueskyTrends2(env, fetchFn);
+    if (path === hackerNewsPath) return await loadHackerNews(env, fetchFn);
     return response(404, { error: "not_found" });
   };
 }

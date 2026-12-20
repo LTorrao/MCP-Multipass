@@ -3,8 +3,6 @@
 
   var storageKeys = {
     githubToken: "hosted-user:github-token",
-    stackOverflowToken: "hosted-user:stackoverflow-token",
-    stackOverflowAuth: "hosted-user:so-auth",
   };
 
   var elements = {
@@ -18,17 +16,12 @@
     githubProfile: document.getElementById("github-profile"),
     githubLogin: document.getElementById("github-login"),
     githubRepos: document.getElementById("github-repos"),
-    stackOverflowSignIn: document.getElementById("stackoverflow-sign-in"),
-    stackOverflowMessage: document.getElementById("stackoverflow-message"),
-    stackOverflowSearch: document.getElementById("stackoverflow-search"),
-    stackOverflowSearchForm: document.getElementById("stackoverflow-search-form"),
-    stackOverflowQuery: document.getElementById("stackoverflow-query"),
-    stackOverflowSearchStatus: document.getElementById("stackoverflow-search-status"),
-    stackOverflowResults: document.getElementById("stackoverflow-results"),
     papersStatus: document.getElementById("papers-status"),
     papersList: document.getElementById("papers-list"),
     blueskyStatus: document.getElementById("bluesky-status"),
     blueskyList: document.getElementById("bluesky-list"),
+    hackernewsStatus: document.getElementById("hackernews-status"),
+    hackernewsList: document.getElementById("hackernews-list"),
   };
 
   async function api(path, options) {
@@ -234,169 +227,6 @@
     }
   }
 
-  async function startStackOverflowSignIn() {
-    setMessage(elements.stackOverflowMessage, "");
-    elements.stackOverflowSignIn.disabled = true;
-    try {
-      var started = await api("/api/user/stackoverflow/signin/start", { method: "POST" });
-      if (
-        !started ||
-        typeof started.authorizationUrl !== "string" ||
-        started.authorizationUrl.length === 0 ||
-        typeof started.state !== "string" ||
-        started.state.length === 0 ||
-        typeof started.codeVerifier !== "string" ||
-        started.codeVerifier.length === 0
-      ) {
-        throw new Error("invalid_signin_response");
-      }
-      sessionStorage.setItem(
-        storageKeys.stackOverflowAuth,
-        JSON.stringify({
-          state: started.state,
-          codeVerifier: started.codeVerifier,
-          redirectUri:
-            typeof started.redirectUri === "string" && started.redirectUri.length > 0
-              ? started.redirectUri
-              : location.origin + "/user.html",
-        }),
-      );
-      location.assign(started.authorizationUrl);
-    } catch (error) {
-      elements.stackOverflowSignIn.disabled = false;
-      setMessage(elements.stackOverflowMessage, "Stack Overflow sign-in is unavailable right now.");
-    }
-  }
-
-  async function completeStackOverflowCallback() {
-    var params = new URLSearchParams(location.search);
-    var code = params.get("code");
-    var state = params.get("state");
-    var error = params.get("error");
-    if (code === null && state === null && error === null) return;
-    history.replaceState(null, "", location.pathname + location.hash);
-    var storedRaw = sessionStorage.getItem(storageKeys.stackOverflowAuth);
-    sessionStorage.removeItem(storageKeys.stackOverflowAuth);
-    if (error !== null) {
-      setMessage(elements.stackOverflowMessage, "Stack Overflow sign-in was cancelled or denied.");
-      return;
-    }
-    var stored = null;
-    try {
-      stored = storedRaw === null ? null : JSON.parse(storedRaw);
-    } catch (parseError) {
-      stored = null;
-    }
-    if (
-      code === null ||
-      code.length === 0 ||
-      state === null ||
-      state.length === 0 ||
-      stored === null ||
-      typeof stored.state !== "string" ||
-      typeof stored.codeVerifier !== "string" ||
-      stored.state !== state
-    ) {
-      setMessage(elements.stackOverflowMessage, "Stack Overflow sign-in could not be verified. Start again.");
-      return;
-    }
-    var redirectUri =
-      typeof stored.redirectUri === "string" && stored.redirectUri.length > 0
-        ? stored.redirectUri
-        : location.origin + "/user.html";
-    try {
-      var tokens = await api("/api/user/stackoverflow/token", {
-        method: "POST",
-        body: {
-          code: code,
-          state: state,
-          code_verifier: stored.codeVerifier,
-          redirect_uri: redirectUri,
-        },
-      });
-      if (!tokens || typeof tokens.access_token !== "string" || tokens.access_token.length === 0) {
-        throw new Error("invalid_token_response");
-      }
-      sessionStorage.setItem(storageKeys.stackOverflowToken, tokens.access_token);
-      setMessage(elements.stackOverflowMessage, "Signed in to Stack Overflow.");
-    } catch (callbackError) {
-      if (callbackError && callbackError.status === 401) {
-        setMessage(elements.stackOverflowMessage, "Stack Overflow sign-in was rejected. Start again.");
-      } else {
-        setMessage(
-          elements.stackOverflowMessage,
-          "Stack Overflow sign-in is unavailable right now. Try again in a moment.",
-        );
-      }
-    }
-  }
-
-  function refreshStackOverflowUi() {
-    var token = sessionStorage.getItem(storageKeys.stackOverflowToken);
-    var signedIn = typeof token === "string" && token.length > 0;
-    show(elements.stackOverflowSearch, signedIn);
-    show(elements.stackOverflowSignIn, !signedIn);
-  }
-
-  async function searchStackOverflow(event) {
-    event.preventDefault();
-    var query = elements.stackOverflowQuery.value.trim();
-    if (query.length === 0) return;
-    var token = sessionStorage.getItem(storageKeys.stackOverflowToken);
-    if (typeof token !== "string" || token.length === 0) {
-      refreshStackOverflowUi();
-      return;
-    }
-    elements.stackOverflowSearchStatus.textContent = "Searching...";
-    clearChildren(elements.stackOverflowResults);
-    try {
-      var data = await api("/api/user/stackoverflow/search", {
-        method: "POST",
-        bearer: token,
-        body: { query: query },
-      });
-      var posts = data && Array.isArray(data.posts) ? data.posts : [];
-      for (var index = 0; index < posts.length; index += 1) {
-        var post = posts[index];
-        var item = document.createElement("li");
-        item.className = "card";
-        var heading = document.createElement("div");
-        heading.className = "card-title";
-        var title = post && typeof post.title === "string" ? post.title : "";
-        var url = post && typeof post.url === "string" ? post.url : "";
-        if (url.length > 0) {
-          heading.appendChild(createLink(url, title));
-        } else {
-          heading.textContent = title;
-        }
-        item.appendChild(heading);
-        if (post && typeof post.activityAt === "string" && post.activityAt.length > 0) {
-          var activity = document.createElement("p");
-          activity.className = "hint";
-          activity.textContent = "Activity: " + post.activityAt;
-          item.appendChild(activity);
-        }
-        if (post && typeof post.summary === "string" && post.summary.length > 0) {
-          var summary = document.createElement("p");
-          summary.textContent = post.summary;
-          item.appendChild(summary);
-        }
-        elements.stackOverflowResults.appendChild(item);
-      }
-      elements.stackOverflowSearchStatus.textContent =
-        posts.length === 0 ? "No results." : posts.length + " result(s).";
-    } catch (error) {
-      if (error && error.status === 401) {
-        sessionStorage.removeItem(storageKeys.stackOverflowToken);
-        refreshStackOverflowUi();
-        setMessage(elements.stackOverflowMessage, "Stack Overflow sign-in expired. Sign in again.");
-      } else {
-        elements.stackOverflowSearchStatus.textContent =
-          "Search is unavailable right now. Try again in a moment.";
-      }
-    }
-  }
-
   async function loadPapers() {
     elements.papersStatus.textContent = "Loading top papers over MCPâ€¦";
     try {
@@ -464,45 +294,70 @@
     }
   }
 
+  async function loadHackerNewsStories() {
+    elements.hackernewsStatus.textContent = "Loading top stories over MCP…";
+    try {
+      var data = await api("/api/user/hackernews");
+      var stories = data && Array.isArray(data.stories) ? data.stories : [];
+      clearChildren(elements.hackernewsList);
+      for (var index = 0; index < stories.length; index += 1) {
+        var story = stories[index];
+        var item = document.createElement("li");
+        item.className = "card";
+        var heading = document.createElement("div");
+        heading.className = "card-title";
+        var title = story && typeof story.title === "string" ? story.title : "";
+        var url = story && typeof story.url === "string" ? story.url : "";
+        if (url.length > 0) {
+          heading.appendChild(createLink(url, title));
+        } else {
+          heading.textContent = title;
+        }
+        item.appendChild(heading);
+        var meta = [];
+        if (story && typeof story.points === "number") meta.push(story.points + " points");
+        if (story && typeof story.comments === "number") meta.push(story.comments + " comments");
+        if (story && typeof story.author === "string" && story.author.length > 0) {
+          meta.push("by " + story.author);
+        }
+        if (meta.length > 0) {
+          var metaElement = document.createElement("p");
+          metaElement.className = "hint";
+          metaElement.textContent = meta.join(" · ");
+          item.appendChild(metaElement);
+        }
+        elements.hackernewsList.appendChild(item);
+      }
+      elements.hackernewsStatus.textContent = stories.length === 0 ? "No stories returned right now." : "";
+    } catch (error) {
+      elements.hackernewsStatus.textContent = "Hacker News is unavailable right now. Try again in a moment.";
+    }
+  }
+
   function signOut() {
     stopGithubPolling();
     sessionStorage.removeItem(storageKeys.githubToken);
-    sessionStorage.removeItem(storageKeys.stackOverflowToken);
-    sessionStorage.removeItem(storageKeys.stackOverflowAuth);
     elements.githubSignIn.disabled = false;
-    elements.stackOverflowSignIn.disabled = false;
     elements.githubUserCode.textContent = "";
     elements.githubDeviceStatus.textContent = "";
     elements.githubLogin.textContent = "";
-    elements.stackOverflowSearchStatus.textContent = "";
-    elements.stackOverflowQuery.value = "";
     clearChildren(elements.githubRepos);
-    clearChildren(elements.stackOverflowResults);
     show(elements.githubDevice, false);
     show(elements.githubProfile, false);
-    refreshStackOverflowUi();
     setMessage(elements.githubMessage, "");
-    setMessage(elements.stackOverflowMessage, "");
   }
 
   async function init() {
     elements.githubSignIn.addEventListener("click", function () {
       void startGithubSignIn();
     });
-    elements.stackOverflowSignIn.addEventListener("click", function () {
-      void startStackOverflowSignIn();
-    });
-    elements.stackOverflowSearchForm.addEventListener("submit", function (event) {
-      void searchStackOverflow(event);
-    });
     elements.signOut.addEventListener("click", signOut);
-    await completeStackOverflowCallback();
-    refreshStackOverflowUi();
     if (sessionStorage.getItem(storageKeys.githubToken)) {
       await loadGithubRepos();
     }
     await loadPapers();
     await loadBlueskyTrends();
+    await loadHackerNewsStories();
   }
 
   void init();

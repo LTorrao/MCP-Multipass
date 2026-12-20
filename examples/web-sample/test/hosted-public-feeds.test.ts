@@ -287,6 +287,126 @@ async function startFakeBlueskyServer(): Promise<FakeBlueskyServer> {
   };
 }
 
+interface FakeHackerNewsServer {
+  baseUrl: string;
+  calls: Array<{ name: string; arguments: Record<string, unknown> }>;
+  stop: () => Promise<void>;
+}
+
+const HN_STORIES = [
+  {
+    rank: 1,
+    id: 101,
+    type: "story",
+    title: "Story one on Hacker News",
+    url: "https://example.test/story-one",
+    score: 131,
+    by: "alice",
+    descendants: 28,
+  },
+  {
+    rank: 2,
+    id: 102,
+    type: "story",
+    title: "Ask HN: Story two without a link",
+    score: 7,
+    by: "bob",
+  },
+  {
+    rank: 3,
+    id: 103,
+    type: "story",
+    title: "Story three with only a title",
+  },
+];
+
+async function startFakeHackerNewsServer(): Promise<FakeHackerNewsServer> {
+  const calls: FakeHackerNewsServer["calls"] = [];
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    if (url.pathname !== "/mcp") {
+      jsonResponse(res, 404, { error: "not_found" });
+      return;
+    }
+    if (req.method === "DELETE") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    if (req.method !== "POST") {
+      jsonResponse(res, 405, { error: "method_not_allowed" }, { allow: "POST, DELETE" });
+      return;
+    }
+    const message = JSON.parse((await readBody(req)).toString("utf8")) as Record<string, unknown>;
+    if (!Object.prototype.hasOwnProperty.call(message, "id")) {
+      res.writeHead(202);
+      res.end();
+      return;
+    }
+    const id = message.id;
+    const method = message.method;
+    if (method === "initialize") {
+      jsonResponse(res, 200, {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          protocolVersion: "2025-03-26",
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: "fake-hackernews-mcp", version: "1.0.0" },
+        },
+      });
+      return;
+    }
+    if (method === "tools/list") {
+      jsonResponse(res, 200, {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          tools: [
+            {
+              name: "hn_get_stories",
+              description: "Fetch stories from an HN feed (top, new, best, ask, show, jobs)",
+              inputSchema: {
+                type: "object",
+                properties: {
+                  feed: { type: "string", enum: ["top", "new", "best", "ask", "show", "jobs"] },
+                  count: { type: "integer", default: 30 },
+                },
+                required: ["feed"],
+              },
+            },
+          ],
+        },
+      });
+      return;
+    }
+    if (method === "tools/call") {
+      const params = (message.params ?? {}) as Record<string, unknown>;
+      const name = String(params.name ?? "");
+      const args = (params.arguments ?? {}) as Record<string, unknown>;
+      calls.push({ name, arguments: args });
+      jsonResponse(res, 200, {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          content: [{ type: "text", text: "## top stories" }],
+          structuredContent: { stories: HN_STORIES, feed: "top", total: 3, offset: 0 },
+        },
+      });
+      return;
+    }
+    jsonResponse(res, 200, { jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } });
+  });
+  const baseUrl = await listen(server);
+  return {
+    baseUrl,
+    calls,
+    stop: async () => {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
 test("hosted papers endpoint loads public Hugging Face papers per request without server state", async () => {
   const hf = await startFakeHuggingFaceServer();
   const vaultRoot = await mkdtemp(join(tmpdir(), "web-sample-hosted-papers-"));
@@ -379,6 +499,62 @@ test("hosted bluesky endpoint loads public trends per request without server sta
   }
 });
 
+test("hosted hackernews endpoint loads public top stories per request without server state", async () => {
+  const hn = await startFakeHackerNewsServer();
+  const vaultRoot = await mkdtemp(join(tmpdir(), "web-sample-hosted-hn-"));
+  const vaultDir = join(vaultRoot, "vault");
+  const secret = "hackernews-secret-env-value";
+  const handler = createHostedStatelessUserHandler({
+    origin,
+    env: { HN_MCP_URL: `${hn.baseUrl}/mcp`, HOSTED_USER_VAULT_DIR: vaultDir, PUBLIC_FEED_SECRET: secret },
+  });
+  try {
+    const response = await handler(request("GET", "/api/user/hackernews"));
+    assert.equal(response.status, 200);
+    const body = await jsonBody(response);
+    assert.deepEqual(body, {
+      stories: [
+        {
+          title: "Story one on Hacker News",
+          url: "https://example.test/story-one",
+          points: 131,
+          comments: 28,
+          author: "alice",
+        },
+        {
+          title: "Ask HN: Story two without a link",
+          url: "https://news.ycombinator.com/item?id=102",
+          points: 7,
+          author: "bob",
+        },
+        {
+          title: "Story three with only a title",
+          url: "https://news.ycombinator.com/item?id=103",
+        },
+      ],
+    });
+    const text = JSON.stringify(body);
+    assert.equal(text.includes(secret), false);
+    assert.equal(text.includes("descendants"), false);
+    assert.equal(text.includes("score"), false);
+    assert.equal(hn.calls.length, 1);
+    assert.equal(hn.calls[0]?.name, "hn_get_stories");
+    assert.deepEqual(hn.calls[0]?.arguments, { feed: "top", count: 10 });
+
+    // A second request opens a fresh anonymous connection: nothing is cached server-side.
+    const second = await handler(request("GET", "/api/user/hackernews"));
+    assert.equal(second.status, 200);
+    await second.text();
+    assert.equal(hn.calls.length, 2);
+
+    assert.equal(existsSync(vaultDir), false);
+    assert.deepEqual(await readdir(vaultRoot), []);
+  } finally {
+    await hn.stop();
+    await rm(vaultRoot, { recursive: true, force: true });
+  }
+});
+
 test("hosted public feed endpoints return 502 JSON when providers fail", async () => {
   const deadPort = await freePort();
   const handler = createHostedStatelessUserHandler({
@@ -386,11 +562,13 @@ test("hosted public feed endpoints return 502 JSON when providers fail", async (
     env: {
       HF_MCP_URL: `http://127.0.0.1:${deadPort}/mcp`,
       BLUESKY_MCP_URL: `http://127.0.0.1:${deadPort}/mcp`,
+      HN_MCP_URL: `http://127.0.0.1:${deadPort}/mcp`,
     },
   });
   for (const [path, error] of [
     ["/api/user/papers", "papers_unavailable"],
     ["/api/user/bluesky", "bluesky_unavailable"],
+    ["/api/user/hackernews", "hackernews_unavailable"],
   ] as const) {
     const response = await handler(request("GET", path));
     assert.equal(response.status, 502, path);
@@ -400,12 +578,25 @@ test("hosted public feed endpoints return 502 JSON when providers fail", async (
 
 test("hosted public feed endpoints enforce GET with 405 and Allow", async () => {
   const handler = createHostedStatelessUserHandler({ origin, env: {} });
-  for (const path of ["/api/user/papers", "/api/user/bluesky"]) {
+  for (const path of ["/api/user/papers", "/api/user/bluesky", "/api/user/hackernews"]) {
     for (const method of ["POST", "PUT", "DELETE"]) {
       const response = await handler(request(method, path, { body: method === "POST" ? "{}" : undefined }));
       assert.equal(response.status, 405, `${method} ${path}`);
       assert.equal(response.headers.get("allow"), "GET");
       assert.deepEqual(await jsonBody(response), { error: "method_not_allowed" });
     }
+  }
+});
+
+test("hosted stateless handler no longer serves Stack Overflow routes", async () => {
+  const handler = createHostedStatelessUserHandler({ origin, env: {} });
+  for (const [method, path] of [
+    ["POST", "/api/user/stackoverflow/search"],
+    ["POST", "/api/user/stackoverflow/signin/start"],
+    ["POST", "/api/user/stackoverflow/token"],
+  ] as const) {
+    const response = await handler(request(method, path, { body: method === "POST" ? "{}" : undefined }));
+    assert.equal(response.status, 404, `${method} ${path}`);
+    assert.deepEqual(await jsonBody(response), { error: "not_found" });
   }
 });

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MCP Multipass — Hosted Demo</title>
+    <link rel="stylesheet" href="/user.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="site-header-inner">
+        <h1>MCP Multipass — Hosted Demo</h1>
+        <p class="subtitle">
+          Sign in with your own accounts to try the GitHub and Stack Overflow MCP integrations.
+          Tokens stay in this browser tab only; the server stores nothing.
+        </p>
+        <button id="sign-out" type="button">Sign out</button>
+      </div>
+    </header>
+
+    <main>
+      <section aria-labelledby="github-heading">
+        <h2 id="github-heading">GitHub</h2>
+        <p class="hint">
+          Sign in with the GitHub device flow, then load your repositories through the GitHub MCP server.
+        </p>
+        <button id="github-sign-in" type="button">Sign in with GitHub</button>
+        <div id="github-device" class="panel hidden">
+          <p>
+            Open
+            <a id="github-verification-link" href="#" target="_blank" rel="noopener noreferrer">the GitHub verification page</a>
+            and enter this code:
+          </p>
+          <p id="github-user-code" class="code"></p>
+          <p id="github-device-status" class="hint"></p>
+        </div>
+        <p id="github-message" class="message" role="status"></p>
+        <div id="github-profile" class="hidden">
+          <p>Signed in as <strong id="github-login"></strong></p>
+          <ul id="github-repos" class="cards"></ul>
+        </div>
+      </section>
+
+      <section aria-labelledby="stackoverflow-heading">
+        <h2 id="stackoverflow-heading">Stack Overflow</h2>
+        <p class="hint">
+          Sign in to Stack Overflow and search public questions through the Stack Overflow MCP server.
+        </p>
+        <button id="stackoverflow-sign-in" type="button">Sign in with Stack Overflow</button>
+        <p id="stackoverflow-message" class="message" role="status"></p>
+        <div id="stackoverflow-search" class="hidden">
+          <form id="stackoverflow-search-form" class="search-form">
+            <label for="stackoverflow-query">Search questions</label>
+            <input id="stackoverflow-query" name="query" type="search" required />
+            <button type="submit">Search</button>
+          </form>
+          <p id="stackoverflow-search-status" class="hint"></p>
+          <ul id="stackoverflow-results" class="cards"></ul>
+        </div>
+      </section>
+    </main>
+
+    <script src="/user.js" defer></script>
+  </body>
+</html>

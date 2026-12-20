@@ -9,6 +9,10 @@
   },
   "rewrites": [
     {
+      "source": "/",
+      "destination": "/user.html"
+    },
+    {
       "source": "/api/user/:path*",
       "destination": "/api/user/[...path]"
     }

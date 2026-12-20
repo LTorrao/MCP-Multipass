@@ -20,11 +20,19 @@ import {
   STACKOVERFLOW_POSTS_LIMIT,
 } from "../stackoverflow.ts";
 import type { StackOverflowPostSummary } from "../stackoverflow.ts";
+import {
+  createStackOverflowAuthorizationRequest,
+  exchangeStackOverflowCode,
+  isStackOverflowProviderRejection,
+  resolveStackOverflowOAuthConfig,
+} from "./stackoverflow-signin.ts";
 
 const deviceStartPath = "/api/user/github/device/start";
 const devicePollPath = "/api/user/github/device/poll";
 const githubReposPath = "/api/user/github/repos";
 const stackOverflowSearchPath = "/api/user/stackoverflow/search";
+const stackOverflowSignInStartPath = "/api/user/stackoverflow/signin/start";
+const stackOverflowTokenPath = "/api/user/stackoverflow/token";
 const appName = "MCP Multipass Web Sample (hosted user stateless)";
 const publicStackOverflowError = "Stack Overflow is unavailable right now. Try again in a moment.";
 
@@ -399,6 +407,56 @@ export function createHostedStatelessUserHandler(options: HostedStatelessUserOpt
     }
   }
 
+  async function startStackOverflowSignIn(): Promise<Response> {
+    let config;
+    try {
+      config = await resolveStackOverflowOAuthConfig(env, fetchFn);
+    } catch {
+      return response(503, { error: "stackoverflow_signin_unavailable" });
+    }
+    const request = createStackOverflowAuthorizationRequest(config, `${origin}/user.html`);
+    return response(200, { ...request });
+  }
+
+  async function exchangeStackOverflowToken(request: Request): Promise<Response> {
+    const parsedBody = await readJsonObject(request);
+    if (parsedBody instanceof Response) return parsedBody;
+    const code = typeof parsedBody.code === "string" ? parsedBody.code : "";
+    const codeVerifier = typeof parsedBody.code_verifier === "string" ? parsedBody.code_verifier : "";
+    const redirectUri = typeof parsedBody.redirect_uri === "string" ? parsedBody.redirect_uri : "";
+    const state = parsedBody.state;
+    if (code.length === 0 || codeVerifier.length === 0 || redirectUri.length === 0) {
+      return response(400, { error: "invalid_request" });
+    }
+    if (redirectUri !== `${origin}/user.html`) {
+      return response(400, { error: "invalid_request" });
+    }
+    if (state !== undefined && (typeof state !== "string" || state.length === 0)) {
+      return response(400, { error: "invalid_request" });
+    }
+    let config;
+    try {
+      config = await resolveStackOverflowOAuthConfig(env, fetchFn);
+    } catch {
+      return response(503, { error: "stackoverflow_signin_unavailable" });
+    }
+    let tokens;
+    try {
+      tokens = await exchangeStackOverflowCode(config, { code, redirectUri, codeVerifier }, fetchFn);
+    } catch (error) {
+      if (isStackOverflowProviderRejection(error)) return response(401, { error: "provider_unauthorized" });
+      return response(502, { error: publicStackOverflowError });
+    }
+    const result: Record<string, unknown> = {
+      access_token: tokens.access_token,
+      token_type: tokens.token_type,
+    };
+    if (typeof tokens.expires_in === "number") result.expires_in = tokens.expires_in;
+    if (typeof tokens.refresh_token === "string") result.refresh_token = tokens.refresh_token;
+    if (typeof tokens.scope === "string") result.scope = tokens.scope;
+    return response(200, result);
+  }
+
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     if (url.protocol !== "https:" || url.origin !== origin) {
@@ -406,8 +464,15 @@ export function createHostedStatelessUserHandler(options: HostedStatelessUserOpt
     }
     const path = url.pathname;
     let allowed: "GET" | "POST" | null = null;
-    if (path === deviceStartPath || path === devicePollPath || path === stackOverflowSearchPath) allowed = "POST";
-    else if (path === githubReposPath) allowed = "GET";
+    if (
+      path === deviceStartPath ||
+      path === devicePollPath ||
+      path === stackOverflowSearchPath ||
+      path === stackOverflowSignInStartPath ||
+      path === stackOverflowTokenPath
+    ) {
+      allowed = "POST";
+    } else if (path === githubReposPath) allowed = "GET";
     if (allowed === null) return response(404, { error: "not_found" });
     if (request.method !== allowed) {
       return response(405, { error: "method_not_allowed" }, { Allow: allowed });
@@ -428,6 +493,8 @@ export function createHostedStatelessUserHandler(options: HostedStatelessUserOpt
       if (token instanceof Response) return token;
       return await searchStackOverflow(token, request);
     }
+    if (path === stackOverflowSignInStartPath) return await startStackOverflowSignIn();
+    if (path === stackOverflowTokenPath) return await exchangeStackOverflowToken(request);
     return response(404, { error: "not_found" });
   };
 }

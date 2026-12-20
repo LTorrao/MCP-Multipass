@@ -1,0 +1,12 @@
+{
+  "name": "mcp-multipass-web-sample",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:vercel": "mkdir -p api/user && esbuild src/vercel/entry.ts --bundle --platform=node --format=esm --target=node22 --outfile='api/user/[...path].js'"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

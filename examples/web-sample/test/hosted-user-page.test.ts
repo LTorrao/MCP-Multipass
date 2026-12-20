@@ -549,14 +549,12 @@ test("hosted user page is static, neutral, session-scoped and leaves the local a
 
   // Vercel serves the hosted page at the deployment root and keeps the API rewrite.
   const vercel = JSON.parse(await readFile(join(webSampleDir, "vercel.json"), "utf8")) as {
-    rewrites?: Array<{ source: string; destination: string }>;
+    routes?: Array<{ src: string; dest: string }>;
   };
-  const rewrites = vercel.rewrites ?? [];
-  assert.ok(rewrites.some((rewrite) => rewrite.source === "/" && rewrite.destination === "/user.html"));
+  const routes = vercel.routes ?? [];
+  assert.ok(routes.some((route) => route.src === "^/$" && route.dest === "/user.html"));
   assert.ok(
-    rewrites.some(
-      (rewrite) => rewrite.source === "/api/user/:path*" && rewrite.destination === "/api/user/[...path]",
-    ),
+    routes.some((route) => route.src === "^/api/user/(.*)$" && route.dest === "/api/user/[...path]"),
   );
 
   // Neutral naming: the hosted user surface never mentions the excluded role label.

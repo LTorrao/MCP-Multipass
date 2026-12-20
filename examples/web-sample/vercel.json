@@ -7,14 +7,14 @@
       "maxDuration": 30
     }
   },
-  "rewrites": [
+  "routes": [
     {
-      "source": "/",
-      "destination": "/user.html"
+      "src": "^/$",
+      "dest": "/user.html"
     },
     {
-      "source": "/api/user/:path*",
-      "destination": "/api/user/[...path]"
+      "src": "^/api/user/(.*)$",
+      "dest": "/api/user/[...path]"
     }
   ]
 }

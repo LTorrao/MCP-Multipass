@@ -6,7 +6,6 @@
   };
 
   var elements = {
-    signOut: document.getElementById("sign-out"),
     githubSignIn: document.getElementById("github-sign-in"),
     githubDevice: document.getElementById("github-device"),
     githubVerificationLink: document.getElementById("github-verification-link"),
@@ -215,11 +214,13 @@
         elements.githubRepos.appendChild(item);
       }
       show(elements.githubProfile, true);
+      setGithubButton("signed-in");
       setMessage(elements.githubMessage, "");
     } catch (error) {
       if (error && error.status === 401) {
         sessionStorage.removeItem(storageKeys.githubToken);
         show(elements.githubProfile, false);
+        setGithubButton("signed-out");
         setMessage(elements.githubMessage, "GitHub sign-in expired. Sign in again.");
       } else {
         setMessage(elements.githubMessage, "GitHub repositories are unavailable right now. Try again in a moment.");
@@ -334,10 +335,15 @@
     }
   }
 
+  function setGithubButton(mode) {
+    elements.githubSignIn.textContent = mode === "signed-in" ? "Sign out of GitHub" : "Sign in with GitHub";
+  }
+
   function signOut() {
     stopGithubPolling();
     sessionStorage.removeItem(storageKeys.githubToken);
     elements.githubSignIn.disabled = false;
+    setGithubButton("signed-out");
     elements.githubUserCode.textContent = "";
     elements.githubDeviceStatus.textContent = "";
     elements.githubLogin.textContent = "";
@@ -349,11 +355,16 @@
 
   async function init() {
     elements.githubSignIn.addEventListener("click", function () {
+      if (sessionStorage.getItem(storageKeys.githubToken)) {
+        signOut();
+        return;
+      }
       void startGithubSignIn();
     });
-    elements.signOut.addEventListener("click", signOut);
     if (sessionStorage.getItem(storageKeys.githubToken)) {
       await loadGithubRepos();
+    } else {
+      setGithubButton("signed-out");
     }
     await loadPapers();
     await loadBlueskyTrends();

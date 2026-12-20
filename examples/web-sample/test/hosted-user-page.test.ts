@@ -41,7 +41,6 @@ test("hosted user page is static, neutral, session-scoped and leaves the local a
 
   // Every hosted id the user script wires keeps working.
   const hostedIds = [
-    "sign-out",
     "github-sign-in",
     "github-device",
     "github-verification-link",
@@ -61,6 +60,10 @@ test("hosted user page is static, neutral, session-scoped and leaves the local a
   for (const id of hostedIds) {
     assert.ok(userHtml.includes(`id="${id}"`), `missing id: ${id}`);
   }
+  // The top-right sign-out button is gone; the GitHub button toggles sign-in and sign-out.
+  assert.equal(userHtml.includes('id="sign-out"'), false, "hosted page must not render a nav sign-out button");
+  assert.ok(userJs.includes("Sign out of GitHub"), "github button must switch to a sign-out label");
+  assert.ok(userJs.includes("Sign in with GitHub"), "github button must keep its sign-in label");
 
   // Papers and Bluesky load public feeds over hosted endpoints and render into
   // their own status + list elements, without interactive controls.

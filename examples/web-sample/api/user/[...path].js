@@ -1351,6 +1351,12 @@ function parseJson(text, label) {
     throw new Error(`${label} did not return valid JSON`);
   }
 }
+function findConnection(host, kind) {
+  for (const [id, metadata] of host.metadata) {
+    if (id === kind || metadata.label === kind) return id;
+  }
+  return null;
+}
 
 // src/github.ts
 var GITHUB_CONNECTION_ID = "github";
@@ -1512,6 +1518,215 @@ async function exchangeStackOverflowCode(config, params, fetchFn) {
   });
 }
 
+// src/huggingface.ts
+var HUGGINGFACE_CONNECTION_ID = "huggingface";
+var HUGGINGFACE_MCP_URL = "https://huggingface.co/mcp";
+var HUGGINGFACE_PAPERS_LIMIT = 3;
+function resolveHuggingFaceMcpUrl(env) {
+  const configured = env.HF_MCP_URL?.trim();
+  return configured && configured.length > 0 ? configured : HUGGINGFACE_MCP_URL;
+}
+var HuggingFaceSignInRequiredError = class extends Error {
+  constructor() {
+    super("Hugging Face MCP sign-in required");
+    this.name = "HuggingFaceSignInRequiredError";
+  }
+};
+function stringField(record, ...keys) {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string") return value;
+  }
+  return "";
+}
+function numberField(record, ...keys) {
+  for (const key of keys) {
+    const value = record[key];
+    const parsed = typeof value === "number" ? value : Number.parseInt(String(value ?? ""), 10);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return 0;
+}
+function normalizePaper(raw) {
+  const record = typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {};
+  const id = stringField(record, "path", "name", "id");
+  const title = stringField(record, "title");
+  const url = stringField(record, "url", "web", "web_url");
+  return {
+    id,
+    title,
+    upvotes: numberField(record, "upvotes", "votes"),
+    url: url.length > 0 ? url : id.length > 0 ? `https://huggingface.co/papers/${id}` : "",
+    summary: stringField(record, "description", "summary")
+  };
+}
+function contentText(result) {
+  const record = typeof result === "object" && result !== null ? result : {};
+  const content = Array.isArray(record.content) ? record.content : [];
+  return content.map((item) => typeof item.text === "string" ? item.text : "").join("\n").trim();
+}
+function readPaperFeed(result) {
+  const record = typeof result === "object" && result !== null ? result : {};
+  const structured = record.structuredContent;
+  const results = Array.isArray(structured?.results) ? structured.results : [];
+  for (const operation of results) {
+    const opResult = typeof operation?.result === "object" && operation.result !== null ? operation.result : null;
+    const entries = Array.isArray(opResult?.entries) ? opResult.entries : null;
+    if (entries) {
+      return {
+        papers: entries.map((entry) => normalizePaper(entry)).filter((paper) => paper.title.length > 0),
+        explicitlyEmpty: results.length === 1 && operation.status === "success" && entries.length === 0
+      };
+    }
+  }
+  const papers = [];
+  for (const line of contentText(result).split(/\r?\n/)) {
+    if (!line.startsWith("| paper |")) continue;
+    const columns = line.split("|").map((column) => column.trim());
+    const id = columns[2] ?? "";
+    const details = columns[5] ?? "";
+    const titleMatch = /title=(.*?)(?:, summary=|, upvotes=|, created=|, published=|, daily papers=|, web=|, arXiv=|$)/.exec(details);
+    const upvotesMatch = /upvotes=(\d+)/.exec(details);
+    const webMatch = /web=(\S+?)(?:,|$)/.exec(details);
+    const title = titleMatch?.[1] ?? "";
+    if (title.length === 0) continue;
+    papers.push({
+      id,
+      title,
+      upvotes: upvotesMatch ? Number.parseInt(upvotesMatch[1] ?? "0", 10) : 0,
+      url: webMatch?.[1] ?? (id.length > 0 ? `https://huggingface.co/papers/${id}` : ""),
+      summary: ""
+    });
+  }
+  return { papers, explicitlyEmpty: false };
+}
+async function ensureHuggingFaceConnection(host) {
+  const existing = findConnection(host, HUGGINGFACE_CONNECTION_ID);
+  if (existing) return existing;
+  const connectionId = await host.multipass.connect(
+    {
+      url: resolveHuggingFaceMcpUrl(host.env),
+      id: HUGGINGFACE_CONNECTION_ID,
+      name: "Hugging Face"
+    },
+    {
+      authorize: async () => {
+        throw new HuggingFaceSignInRequiredError();
+      }
+    }
+  );
+  if (!host.metadata.has(connectionId)) {
+    host.metadata.set(connectionId, {
+      id: connectionId,
+      label: "Hugging Face",
+      connectedAt: Date.now()
+    });
+  }
+  return connectionId;
+}
+async function listPapers(host, connectionId, uri) {
+  const result = await host.multipass.tools.call(connectionId, "hf_fs", {
+    operations: [{ cmd: "ls", args: [uri, "--limit", String(HUGGINGFACE_PAPERS_LIMIT)] }]
+  });
+  if (result.isError) {
+    throw new Error("hf_fs returned an error result");
+  }
+  return readPaperFeed(result);
+}
+async function loadHuggingFacePapers(host) {
+  try {
+    const connectionId = await ensureHuggingFaceConnection(host);
+    const daily = await listPapers(host, connectionId, "hf://papers/daily/latest");
+    if (daily.explicitlyEmpty) {
+      const trending = await listPapers(host, connectionId, "hf://papers/trending");
+      const papers = trending.papers.slice(0, HUGGINGFACE_PAPERS_LIMIT);
+      if (papers.length > 0) return { configured: true, papers, source: "trending" };
+    }
+    return { configured: true, papers: daily.papers.slice(0, HUGGINGFACE_PAPERS_LIMIT) };
+  } catch {
+    return {
+      configured: true,
+      papers: [],
+      error: "Hugging Face MCP is unavailable right now. Try again in a moment."
+    };
+  }
+}
+
+// src/bluesky.ts
+var BLUESKY_CONNECTION_ID = "bluesky";
+var BLUESKY_MCP_URL = "https://bluesky.caseyjhand.com/mcp";
+var BLUESKY_TRENDS_LIMIT = 10;
+function resolveBlueskyMcpUrl(env) {
+  const configured = env.BLUESKY_MCP_URL?.trim();
+  return configured !== void 0 && configured.length > 0 ? configured : BLUESKY_MCP_URL;
+}
+async function ensureBlueskyConnection(host) {
+  const existing = findConnection(host, BLUESKY_CONNECTION_ID);
+  if (existing) return existing;
+  const connectionId = await host.multipass.connect(
+    {
+      url: resolveBlueskyMcpUrl(host.env),
+      id: BLUESKY_CONNECTION_ID,
+      name: "Bluesky"
+    },
+    {
+      authorize: async () => {
+        throw new Error("The hosted Bluesky MCP server allows anonymous read access; no sign-in is needed.");
+      }
+    }
+  );
+  if (!host.metadata.has(connectionId)) {
+    host.metadata.set(connectionId, {
+      id: connectionId,
+      label: BLUESKY_CONNECTION_ID,
+      connectedAt: Date.now()
+    });
+  }
+  return connectionId;
+}
+function normalizeTrend(item) {
+  const title = typeof item.displayName === "string" ? item.displayName : typeof item.display_name === "string" ? item.display_name : typeof item.title === "string" ? item.title : typeof item.topic === "string" ? `#${item.topic}` : "";
+  if (title.length === 0) return null;
+  const link = typeof item.link === "string" ? item.link : typeof item.url === "string" ? item.url : typeof item.feedUri === "string" ? item.feedUri : "";
+  const postCount = typeof item.postCount === "number" ? item.postCount : typeof item.post_count === "number" ? item.post_count : null;
+  return { title, link, postCount };
+}
+async function loadBlueskyTrends(host, connectionId) {
+  const result = await host.multipass.tools.call(connectionId, "bsky_get_trending", {
+    limit: BLUESKY_TRENDS_LIMIT
+  });
+  if (result.isError) throw new Error("bsky_get_trending returned an error result");
+  const structured = result.structuredContent;
+  const items = Array.isArray(structured?.trends) ? structured.trends : (() => {
+    const parsed = parseJson(resultText(result), "bsky_get_trending");
+    if (Array.isArray(parsed)) return parsed;
+    if (Array.isArray(parsed?.trends)) {
+      return parsed.trends;
+    }
+    return [];
+  })();
+  const trends = [];
+  for (const item of items) {
+    if (typeof item !== "object" || item === null) continue;
+    const trend = normalizeTrend(item);
+    if (trend) trends.push(trend);
+  }
+  return trends.slice(0, BLUESKY_TRENDS_LIMIT);
+}
+async function loadBlueskyHomeState(host) {
+  try {
+    const connectionId = await ensureBlueskyConnection(host);
+    const trends = await loadBlueskyTrends(host, connectionId);
+    return { configured: true, trends };
+  } catch {
+    return {
+      configured: true,
+      trends: [],
+      error: "Bluesky is unavailable right now. Try again in a moment."
+    };
+  }
+}
+
 // src/hosted/stateless.ts
 var deviceStartPath = "/api/user/github/device/start";
 var devicePollPath = "/api/user/github/device/poll";
@@ -1519,6 +1734,8 @@ var githubReposPath = "/api/user/github/repos";
 var stackOverflowSearchPath = "/api/user/stackoverflow/search";
 var stackOverflowSignInStartPath = "/api/user/stackoverflow/signin/start";
 var stackOverflowTokenPath = "/api/user/stackoverflow/token";
+var papersPath = "/api/user/papers";
+var blueskyPath = "/api/user/bluesky";
 var appName = "MCP Multipass Web Sample (hosted user stateless)";
 var publicStackOverflowError = "Stack Overflow is unavailable right now. Try again in a moment.";
 var ProviderSignInRequiredError = class extends Error {
@@ -1648,6 +1865,68 @@ function perRequestMultipass(env, fetchFn, connectionId, accessToken) {
 }
 async function connectWithToken(multipass, targetUrl, connectionId) {
   return await multipass.connect(targetUrl, { connectionId });
+}
+function anonymousFeedHost(env, fetchFn) {
+  const vault = new EphemeralVault({});
+  const multipass = new StatelessMultipass({
+    appName,
+    vault,
+    env,
+    fetchImpl: fetchFn,
+    allowLoopback: true
+  });
+  return {
+    env,
+    metadata: /* @__PURE__ */ new Map(),
+    vault,
+    multipass,
+    githubFlows: /* @__PURE__ */ new Map(),
+    _connect: async () => {
+      throw new Error("The hosted user handler does not expose the interactive connect endpoint");
+    }
+  };
+}
+async function withAnonymousFeedHost(env, fetchFn, load) {
+  const host = anonymousFeedHost(env, fetchFn);
+  try {
+    return await load(host);
+  } finally {
+    for (const connectionId of [...host.metadata.keys()]) {
+      try {
+        await host.multipass.disconnect(connectionId);
+      } catch {
+      }
+    }
+  }
+}
+async function loadPapers(env, fetchFn) {
+  try {
+    const state = await withAnonymousFeedHost(env, fetchFn, (host) => loadHuggingFacePapers(host));
+    if (state.error !== void 0) return response(502, { error: "papers_unavailable" });
+    const papers = state.papers.map((paper) => {
+      const item = { title: paper.title, url: paper.url };
+      if (paper.summary.length > 0) item.summary = paper.summary;
+      return item;
+    });
+    return response(200, { papers });
+  } catch {
+    return response(502, { error: "papers_unavailable" });
+  }
+}
+async function loadBlueskyTrends2(env, fetchFn) {
+  try {
+    const state = await withAnonymousFeedHost(env, fetchFn, (host) => loadBlueskyHomeState(host));
+    if (state.error !== void 0) return response(502, { error: "bluesky_unavailable" });
+    const trends = state.trends.map((trend) => {
+      const item = { title: trend.title };
+      if (trend.link.length > 0) item.link = trend.link;
+      if (trend.postCount !== null) item.postCount = trend.postCount;
+      return item;
+    });
+    return response(200, { trends });
+  } catch {
+    return response(502, { error: "bluesky_unavailable" });
+  }
 }
 function createHostedStatelessUserHandler(options) {
   const configured = URL.parse(options.origin);
@@ -1850,7 +2129,9 @@ function createHostedStatelessUserHandler(options) {
     let allowed = null;
     if (path === deviceStartPath || path === devicePollPath || path === stackOverflowSearchPath || path === stackOverflowSignInStartPath || path === stackOverflowTokenPath) {
       allowed = "POST";
-    } else if (path === githubReposPath) allowed = "GET";
+    } else if (path === githubReposPath || path === papersPath || path === blueskyPath) {
+      allowed = "GET";
+    }
     if (allowed === null) return response(404, { error: "not_found" });
     if (request.method !== allowed) {
       return response(405, { error: "method_not_allowed" }, { Allow: allowed });
@@ -1872,6 +2153,8 @@ function createHostedStatelessUserHandler(options) {
     }
     if (path === stackOverflowSignInStartPath) return await startStackOverflowSignIn();
     if (path === stackOverflowTokenPath) return await exchangeStackOverflowToken(request);
+    if (path === papersPath) return await loadPapers(env, fetchFn);
+    if (path === blueskyPath) return await loadBlueskyTrends2(env, fetchFn);
     return response(404, { error: "not_found" });
   };
 }

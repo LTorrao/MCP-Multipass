@@ -25,6 +25,10 @@
     stackOverflowQuery: document.getElementById("stackoverflow-query"),
     stackOverflowSearchStatus: document.getElementById("stackoverflow-search-status"),
     stackOverflowResults: document.getElementById("stackoverflow-results"),
+    papersStatus: document.getElementById("papers-status"),
+    papersList: document.getElementById("papers-list"),
+    blueskyStatus: document.getElementById("bluesky-status"),
+    blueskyList: document.getElementById("bluesky-list"),
   };
 
   async function api(path, options) {
@@ -393,6 +397,73 @@
     }
   }
 
+  async function loadPapers() {
+    elements.papersStatus.textContent = "Loading top papers over MCP…";
+    try {
+      var data = await api("/api/user/papers");
+      var papers = data && Array.isArray(data.papers) ? data.papers : [];
+      clearChildren(elements.papersList);
+      for (var index = 0; index < papers.length; index += 1) {
+        var paper = papers[index];
+        var item = document.createElement("li");
+        item.className = "card";
+        var heading = document.createElement("div");
+        heading.className = "card-title";
+        var title = paper && typeof paper.title === "string" ? paper.title : "";
+        var url = paper && typeof paper.url === "string" ? paper.url : "";
+        if (url.length > 0) {
+          heading.appendChild(createLink(url, title));
+        } else {
+          heading.textContent = title;
+        }
+        item.appendChild(heading);
+        if (paper && typeof paper.summary === "string" && paper.summary.length > 0) {
+          var summary = document.createElement("p");
+          summary.textContent = paper.summary;
+          item.appendChild(summary);
+        }
+        elements.papersList.appendChild(item);
+      }
+      elements.papersStatus.textContent = papers.length === 0 ? "No papers returned right now." : "";
+    } catch (error) {
+      elements.papersStatus.textContent = "Top papers are unavailable right now. Try again in a moment.";
+    }
+  }
+
+  async function loadBlueskyTrends() {
+    elements.blueskyStatus.textContent = "Loading trending topics over MCP…";
+    try {
+      var data = await api("/api/user/bluesky");
+      var trends = data && Array.isArray(data.trends) ? data.trends : [];
+      clearChildren(elements.blueskyList);
+      for (var index = 0; index < trends.length; index += 1) {
+        var trend = trends[index];
+        var item = document.createElement("li");
+        item.className = "card";
+        var heading = document.createElement("div");
+        heading.className = "card-title";
+        var title = trend && typeof trend.title === "string" ? trend.title : "";
+        var link = trend && typeof trend.link === "string" ? trend.link : "";
+        if (link.length > 0) {
+          heading.appendChild(createLink(link, title));
+        } else {
+          heading.textContent = title;
+        }
+        item.appendChild(heading);
+        if (trend && typeof trend.postCount === "number") {
+          var meta = document.createElement("p");
+          meta.className = "hint";
+          meta.textContent = trend.postCount + " posts";
+          item.appendChild(meta);
+        }
+        elements.blueskyList.appendChild(item);
+      }
+      elements.blueskyStatus.textContent = trends.length === 0 ? "No trends returned right now." : "";
+    } catch (error) {
+      elements.blueskyStatus.textContent = "Trending topics are unavailable right now. Try again in a moment.";
+    }
+  }
+
   function signOut() {
     stopGithubPolling();
     sessionStorage.removeItem(storageKeys.githubToken);
@@ -430,6 +501,8 @@
     if (sessionStorage.getItem(storageKeys.githubToken)) {
       await loadGithubRepos();
     }
+    await loadPapers();
+    await loadBlueskyTrends();
   }
 
   void init();

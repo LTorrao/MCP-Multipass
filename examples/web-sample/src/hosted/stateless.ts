@@ -26,6 +26,9 @@ import {
   isStackOverflowProviderRejection,
   resolveStackOverflowOAuthConfig,
 } from "./stackoverflow-signin.ts";
+import type { BlogHost } from "../blog.ts";
+import { loadHuggingFacePapers } from "../huggingface.ts";
+import { loadBlueskyHomeState } from "../bluesky.ts";
 
 const deviceStartPath = "/api/user/github/device/start";
 const devicePollPath = "/api/user/github/device/poll";
@@ -33,6 +36,8 @@ const githubReposPath = "/api/user/github/repos";
 const stackOverflowSearchPath = "/api/user/stackoverflow/search";
 const stackOverflowSignInStartPath = "/api/user/stackoverflow/signin/start";
 const stackOverflowTokenPath = "/api/user/stackoverflow/token";
+const papersPath = "/api/user/papers";
+const blueskyPath = "/api/user/bluesky";
 const appName = "MCP Multipass Web Sample (hosted user stateless)";
 const publicStackOverflowError = "Stack Overflow is unavailable right now. Try again in a moment.";
 
@@ -229,6 +234,89 @@ async function connectWithToken(
   connectionId: string,
 ): Promise<string> {
   return await multipass.connect(targetUrl, { connectionId });
+}
+
+/**
+ * A per-request anonymous BlogHost for the public feeds (Hugging Face papers,
+ * Bluesky trends): no tokens are seeded, so a provider that demands
+ * authorization fails the load instead of ever starting an interactive flow.
+ */
+function anonymousFeedHost(
+  env: Record<string, string | undefined>,
+  fetchFn: typeof fetch,
+): BlogHost {
+  const vault = new EphemeralVault({});
+  const multipass = new StatelessMultipass({
+    appName,
+    vault,
+    env,
+    fetchImpl: fetchFn,
+    allowLoopback: true,
+  });
+  return {
+    env,
+    metadata: new Map(),
+    vault,
+    multipass,
+    githubFlows: new Map(),
+    _connect: async () => {
+      throw new Error("The hosted user handler does not expose the interactive connect endpoint");
+    },
+  };
+}
+
+/** Runs a public feed load on a fresh anonymous host and disconnects it after. */
+async function withAnonymousFeedHost<T>(
+  env: Record<string, string | undefined>,
+  fetchFn: typeof fetch,
+  load: (host: BlogHost) => Promise<T>,
+): Promise<T> {
+  const host = anonymousFeedHost(env, fetchFn);
+  try {
+    return await load(host);
+  } finally {
+    for (const connectionId of [...host.metadata.keys()]) {
+      try {
+        await host.multipass.disconnect(connectionId);
+      } catch {
+        // The per-request connection is discarded either way.
+      }
+    }
+  }
+}
+
+async function loadPapers(env: Record<string, string | undefined>, fetchFn: typeof fetch): Promise<Response> {
+  try {
+    const state = await withAnonymousFeedHost(env, fetchFn, (host) => loadHuggingFacePapers(host));
+    if (state.error !== undefined) return response(502, { error: "papers_unavailable" });
+    const papers = state.papers.map((paper) => {
+      const item: Record<string, unknown> = { title: paper.title, url: paper.url };
+      if (paper.summary.length > 0) item.summary = paper.summary;
+      return item;
+    });
+    return response(200, { papers });
+  } catch {
+    return response(502, { error: "papers_unavailable" });
+  }
+}
+
+async function loadBlueskyTrends(
+  env: Record<string, string | undefined>,
+  fetchFn: typeof fetch,
+): Promise<Response> {
+  try {
+    const state = await withAnonymousFeedHost(env, fetchFn, (host) => loadBlueskyHomeState(host));
+    if (state.error !== undefined) return response(502, { error: "bluesky_unavailable" });
+    const trends = state.trends.map((trend) => {
+      const item: Record<string, unknown> = { title: trend.title };
+      if (trend.link.length > 0) item.link = trend.link;
+      if (trend.postCount !== null) item.postCount = trend.postCount;
+      return item;
+    });
+    return response(200, { trends });
+  } catch {
+    return response(502, { error: "bluesky_unavailable" });
+  }
 }
 
 export function createHostedStatelessUserHandler(options: HostedStatelessUserOptions) {
@@ -472,7 +560,9 @@ export function createHostedStatelessUserHandler(options: HostedStatelessUserOpt
       path === stackOverflowTokenPath
     ) {
       allowed = "POST";
-    } else if (path === githubReposPath) allowed = "GET";
+    } else if (path === githubReposPath || path === papersPath || path === blueskyPath) {
+      allowed = "GET";
+    }
     if (allowed === null) return response(404, { error: "not_found" });
     if (request.method !== allowed) {
       return response(405, { error: "method_not_allowed" }, { Allow: allowed });
@@ -495,6 +585,8 @@ export function createHostedStatelessUserHandler(options: HostedStatelessUserOpt
     }
     if (path === stackOverflowSignInStartPath) return await startStackOverflowSignIn();
     if (path === stackOverflowTokenPath) return await exchangeStackOverflowToken(request);
+    if (path === papersPath) return await loadPapers(env, fetchFn);
+    if (path === blueskyPath) return await loadBlueskyTrends(env, fetchFn);
     return response(404, { error: "not_found" });
   };
 }

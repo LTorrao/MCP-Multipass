@@ -558,13 +558,17 @@ test("hosted user page is static, neutral, session-scoped and leaves the local a
     "stackoverflow-query",
     "stackoverflow-search-status",
     "stackoverflow-results",
+    "papers-status",
+    "papers-list",
+    "bluesky-status",
+    "bluesky-list",
   ];
   for (const id of hostedIds) {
     assert.ok(userHtml.includes(`id="${id}"`), `missing id: ${id}`);
   }
 
-  // Papers and Bluesky have no hosted endpoints: they stay as styled cards with
-  // honest static text, no fake data and no interactive controls.
+  // Papers and Bluesky load public feeds over hosted endpoints and render into
+  // their own status + list elements, without interactive controls.
   const papersSection = userHtml.slice(
     userHtml.indexOf('class="papers-section"'),
     userHtml.indexOf('class="github-section"'),
@@ -573,11 +577,24 @@ test("hosted user page is static, neutral, session-scoped and leaves the local a
     userHtml.indexOf('class="bluesky-section"'),
     userHtml.indexOf('class="stackoverflow-section"'),
   );
-  for (const staticSection of [papersSection, blueskySection]) {
-    assert.ok(staticSection.includes('class="hint"'), "static card must carry a hint");
-    assert.match(staticSection, /local demo/);
-    assert.equal(staticSection.includes("<button"), false, "static card must not add controls");
+  for (const [feedSection, listId] of [
+    [papersSection, "papers-list"],
+    [blueskySection, "bluesky-list"],
+  ] as const) {
+    assert.ok(feedSection.includes('class="hint"'), "feed card must carry a status hint");
+    assert.ok(feedSection.includes(`id="${listId}"`), `feed card must carry ${listId}`);
+    assert.equal(feedSection.includes("<button"), false, "feed card must not add controls");
+    assert.equal(/local demo/.test(feedSection), false, "feed card must not keep the placeholder copy");
   }
+
+  // The hosted script fetches both public feeds from same-origin endpoints and
+  // renders them through the safe href helper without innerHTML.
+  assert.ok(userJs.includes('"/api/user/papers"'));
+  assert.ok(userJs.includes('"/api/user/bluesky"'));
+  assert.ok(userJs.includes("safeHref"));
+  assert.ok(userJs.includes('parsed.protocol === "https:" || parsed.protocol === "http:"'));
+  assert.ok(userJs.includes("papers-list") || userJs.includes("papersList"));
+  assert.ok(userJs.includes("blueskyList"));
 
   // The shared home skin (Satin Console grid skin) is untouched and still drives
   // the hosted page through the shared classes.

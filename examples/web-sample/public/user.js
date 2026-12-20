@@ -295,7 +295,7 @@
   }
 
   async function loadHackerNewsStories() {
-    elements.hackernewsStatus.textContent = "Loading top stories over MCP…";
+    elements.hackernewsStatus.textContent = "Loading top stories over MCP...";
     try {
       var data = await api("/api/user/hackernews");
       var stories = data && Array.isArray(data.stories) ? data.stories : [];
@@ -323,7 +323,7 @@
         if (meta.length > 0) {
           var metaElement = document.createElement("p");
           metaElement.className = "hint";
-          metaElement.textContent = meta.join(" · ");
+          metaElement.textContent = meta.join(" \u00b7 ");
           item.appendChild(metaElement);
         }
         elements.hackernewsList.appendChild(item);

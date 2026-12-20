@@ -1,4 +1,4 @@
-import { createHostedStatelessUserHandler } from "../../src/hosted/stateless.ts";
+import { createHostedStatelessUserHandler } from "../hosted/stateless.ts";
 
 function handlerForEnv(env: Record<string, string | undefined>): ((request: Request) => Promise<Response>) | Response {
   const origin = env.HOSTED_USER_ORIGIN?.trim();

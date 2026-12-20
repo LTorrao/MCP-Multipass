@@ -7,7 +7,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHostedStatelessUserHandler } from "../src/hosted/stateless.ts";
-import vercelUser from "../api/user/[...path].ts";
+import vercelUser from "../src/vercel/entry.ts";
 
 const origin = "https://users.example.test";
 

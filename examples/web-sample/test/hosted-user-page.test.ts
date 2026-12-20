@@ -569,7 +569,7 @@ test("hosted user page is static, neutral, session-scoped and leaves the local a
     join(publicDir, "user.html"),
     join(publicDir, "user.js"),
     join(publicDir, "user.css"),
-    join(webSampleDir, "api", "user", "[...path].ts"),
+    join(webSampleDir, "src", "vercel", "entry.ts"),
     ...hostedSources.map((name) => join(webSampleDir, "src", "hosted", name)),
     ...hostedTests.map((name) => join(webSampleDir, "test", name)),
   ];

@@ -3,7 +3,7 @@
   "framework": null,
   "outputDirectory": "public",
   "functions": {
-    "api/user/[...path].ts": {
+    "api/user/[...path].js": {
       "maxDuration": 30
     }
   },
@@ -16,5 +16,6 @@
       "source": "/api/user/:path*",
       "destination": "/api/user/[...path]"
     }
-  ]
+  ],
+  "buildCommand": "npx --yes esbuild src/vercel/entry.ts --bundle --platform=node --format=esm --target=node22 --outfile='api/user/[...path].js'"
 }

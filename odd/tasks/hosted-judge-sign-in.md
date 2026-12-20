@@ -1,0 +1,44 @@
+# Hosted judge sign-in
+
+Feature: build and verify an online-capable judge edition of the existing web sample. Local sample behavior remains governed by `odd/tasks/mvp-sprint.md`.
+
+## Specs
+
+S1 — Hosted judge experience.
+“Ok. Now I need to find a way to make this webpage available to the judges online. I am thinking about publishing it free with vercel. What ois your take on this, please?”
+“judges need to sign in with their own accounts and see their own data,”
+
+S2 — Provider scope.
+“but i need to demonstrate the integrations of github and Stack overflow to the judges”
+“Keep both integrations strictly MCP-only”
+“ok, lets keep it signed-in search”
+
+S3 — Implementation and delivery boundary.
+“Start building the hosted judge version”
+“Implement isolated judge sessions and test both sign-in flows. Keep the current local app working and don’t publish until the hosted flows are verified.”
+
+## Tasks
+
+T1 | S1, S3 | done | Establish and verify the hosted browser-session boundary without changing the existing local app | commit: 382c892
+T2 | S1, S2, S3 | provider integration | Bind GitHub repositories and Stack Overflow MCP search to each judge; test ownership and sign-out with isolated accounts or fixtures | commit: pending
+T3 | S1, S2, S3 | verification | Validate production-compatible HTTPS authorization, storage and two-browser behavior before asking to publish | commit: pending
+
+## Log
+
+L1 — “Ok. Now I need to find a way to make this webpage available to the judges online. I am thinking about publishing it free with vercel. What ois your take on this, please?”
+
+L2 — “but i need to demonstrate the integrations of github and Stack overflow to the judges”
+
+L3 — “judges need to sign in with their own accounts and see their own data,”
+
+L4 — Selected “Keep both integrations strictly MCP-only”. “ok, lets keep it signed-in search” narrows Stack Overflow to authenticated search of public results, not account-owned questions; GitHub remains personalized.
+
+L5 — Selected “Start building the hosted judge version”: “Implement isolated judge sessions and test both sign-in flows. Keep the current local app working and don’t publish until the hosted flows are verified.”
+
+L6 — T1 implementation started on `feat/hosted-judge-sign-in`, in a separate hosted module. Classic Stack Overflow MCP anonymous initialize returned 401 Bearer without an advertised metadata URL; three standard root metadata requests returned 404. This does not prove a hosted sign-in is impossible, but official HTTPS authorization is not verified. No registration, provider login, deployment, or credentials used.
+
+L7 — T1 implementation commit `382c892` adds `examples/web-sample/src/hosted/session.ts` and `examples/web-sample/test/hosted-session.test.ts`. It is an opt-in Fetch handler, not mounted in the local server. Worker observed 8 RED then 8 GREEN tests. Parent observed 20 combined session/GitHub device/service-grid tests passing, the original web smoke passing, and `git diff --check` passing. Native review `review-d7de3c3ae54449a3` approved and acknowledged; independent verification subsequently passed: 8/8 focused tests and scoped diff checks, no T1 blocker. Real browser cookies, deployed HTTPS origins, production store behavior, and both provider sign-ins remain unverified.
+
+L8 — “ok. but I am almost out of my 5 hour limit in Codex. Can we save state and continue in my PC Gentle, where I have Rireworks Nexus, please?” The next session should start from `feat/hosted-judge-sign-in`, read this file, verify current state, finish T1 verification if needed, then continue T2. No Vercel deployment or external credential setup was started; do not copy credentials between machines or share them in chat.
+
+L9 — Non-blocking native follow-ups for the hosted integration: require production store record expiry/reclamation and operation deadlines; `available` only means a valid browser session, not a provider login; keep cookie expiry aligned with backing-store expiry; distinguish unrelated cookies from malformed/duplicate judge cookies; test that sign-out during in-flight bootstrap or provider polling never restores provider grants. Preserve the existing local app. Verify GitHub with two isolated browser sessions; Stack Overflow remains signed-in MCP search of public results, with hosted OAuth metadata/callback and exact `so_search` schema not verified. Do not publish without separate authorization and hosted verification.

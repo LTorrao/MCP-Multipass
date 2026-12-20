@@ -4,61 +4,88 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>MCP Multipass — Hosted Demo</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="icon" href="/icon.png" type="image/png" />
     <link rel="stylesheet" href="/user.css" />
   </head>
-  <body>
+  <body class="blog-body">
     <header class="site-header">
       <div class="site-header-inner">
-        <h1>MCP Multipass — Hosted Demo</h1>
-        <p class="subtitle">
-          Sign in with your own accounts to try the GitHub and Stack Overflow MCP integrations.
-          Tokens stay in this browser tab only; the server stores nothing.
-        </p>
-        <button id="sign-out" type="button">Sign out</button>
+        <a class="site-title" href="/"><img class="site-logo" src="/icon.png" alt="" width="40" height="40" />MCP Multipass Blog</a>
+        <nav class="site-nav" aria-label="Main">
+          <a href="/" aria-current="page">Home</a>
+          <button id="sign-out" type="button">Sign out</button>
+        </nav>
       </div>
     </header>
 
-    <main>
-      <section aria-labelledby="github-heading">
-        <h2 id="github-heading">GitHub</h2>
-        <p class="hint">
-          Sign in with the GitHub device flow, then load your repositories through the GitHub MCP server.
+    <main class="blog-main blog-main-wide">
+      <section class="blog-intro">
+        <h1>Daily things over MCP</h1>
+        <p>
+          This hosted demo loads live data over MCP from GitHub and Stack Overflow with your own accounts.
+          Tokens stay in this browser tab only; the server stores nothing.
         </p>
-        <button id="github-sign-in" type="button">Sign in with GitHub</button>
-        <div id="github-device" class="panel hidden">
-          <p>
-            Open
-            <a id="github-verification-link" href="#" target="_blank" rel="noopener noreferrer">the GitHub verification page</a>
-            and enter this code:
+      </section>
+      <div class="service-grid">
+        <section class="papers-section" id="papers-section" aria-label="Hugging Face papers">
+          <h2>Top 3 papers on Hugging Face</h2>
+          <p class="hint">
+            The Hugging Face Daily Papers feed is part of the local demo. It is not available in this
+            hosted per-user demo, which focuses on GitHub and Stack Overflow.
           </p>
-          <p id="github-user-code" class="code"></p>
-          <p id="github-device-status" class="hint"></p>
-        </div>
-        <p id="github-message" class="message" role="status"></p>
-        <div id="github-profile" class="hidden">
-          <p>Signed in as <strong id="github-login"></strong></p>
-          <ul id="github-repos" class="cards"></ul>
-        </div>
-      </section>
-
-      <section aria-labelledby="stackoverflow-heading">
-        <h2 id="stackoverflow-heading">Stack Overflow</h2>
-        <p class="hint">
-          Sign in to Stack Overflow and search public questions through the Stack Overflow MCP server.
-        </p>
-        <button id="stackoverflow-sign-in" type="button">Sign in with Stack Overflow</button>
-        <p id="stackoverflow-message" class="message" role="status"></p>
-        <div id="stackoverflow-search" class="hidden">
-          <form id="stackoverflow-search-form" class="search-form">
-            <label for="stackoverflow-query">Search questions</label>
-            <input id="stackoverflow-query" name="query" type="search" required />
-            <button type="submit">Search</button>
-          </form>
-          <p id="stackoverflow-search-status" class="hint"></p>
-          <ul id="stackoverflow-results" class="cards"></ul>
-        </div>
-      </section>
+        </section>
+        <section class="github-section" id="github-section" aria-label="GitHub repositories">
+          <h2>Your 10 most recent GitHub projects</h2>
+          <p class="hint">
+            Sign in with the GitHub device flow, then load your repositories through the GitHub MCP server.
+          </p>
+          <button id="github-sign-in" type="button">Sign in with GitHub</button>
+          <div id="github-device" class="panel hidden">
+            <p>
+              Open
+              <a id="github-verification-link" href="#" target="_blank" rel="noopener noreferrer">the GitHub verification page</a>
+              and enter this code:
+            </p>
+            <p id="github-user-code" class="code"></p>
+            <p id="github-device-status" class="hint"></p>
+          </div>
+          <p id="github-message" class="message" role="status"></p>
+          <div id="github-profile" class="hidden">
+            <p>Signed in as <strong id="github-login"></strong></p>
+            <ul id="github-repos" class="cards"></ul>
+          </div>
+        </section>
+        <section class="bluesky-section" id="bluesky-section" aria-label="Bluesky trending topics">
+          <h2>Trending topics on Bluesky</h2>
+          <p class="hint">
+            The Bluesky trending feed is part of the local demo. It is not available in this hosted
+            per-user demo, which focuses on GitHub and Stack Overflow.
+          </p>
+        </section>
+        <section class="stackoverflow-section" id="stackoverflow-section" aria-label="Stack Overflow activity">
+          <h2>Recent Stack Overflow activity</h2>
+          <p class="hint">
+            Sign in to Stack Overflow and search public questions through the Stack Overflow MCP server.
+          </p>
+          <button id="stackoverflow-sign-in" type="button">Sign in with Stack Overflow</button>
+          <p id="stackoverflow-message" class="message" role="status"></p>
+          <div id="stackoverflow-search" class="hidden">
+            <form id="stackoverflow-search-form" class="search-form">
+              <label for="stackoverflow-query">Search questions</label>
+              <input id="stackoverflow-query" name="query" type="search" required />
+              <button type="submit">Search</button>
+            </form>
+            <p id="stackoverflow-search-status" class="hint"></p>
+            <ul id="stackoverflow-results" class="cards"></ul>
+          </div>
+        </section>
+      </div>
     </main>
+
+    <footer class="site-footer">
+      <p>GitHub and Stack Overflow data is loaded over MCP through MCP Multipass. No AI model or AI service is involved.</p>
+    </footer>
 
     <script src="/user.js" defer></script>
   </body>

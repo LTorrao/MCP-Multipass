@@ -515,10 +515,77 @@ test("hosted user page is static, neutral, session-scoped and leaves the local a
   const userCss = await readFile(join(publicDir, "user.css"), "utf8");
   const indexHtml = await readFile(join(publicDir, "index.html"), "utf8");
   const appJs = await readFile(join(publicDir, "app.js"), "utf8");
+  const stylesCss = await readFile(join(publicDir, "styles.css"), "utf8");
 
-  // The page is served from public/ and loads its own script and styles.
+  // The page is served from public/ and loads the shared home stylesheet first,
+  // then its own hosted additions.
   assert.ok(userHtml.includes('src="/user.js"'));
-  assert.ok(userHtml.includes('href="/user.css"'));
+  const stylesLink = userHtml.indexOf('href="/styles.css"');
+  const userCssLink = userHtml.indexOf('href="/user.css"');
+  assert.ok(stylesLink !== -1, "user.html must link /styles.css");
+  assert.ok(userCssLink !== -1, "user.html must link /user.css");
+  assert.ok(stylesLink < userCssLink, "styles.css must be linked before user.css");
+
+  // The hosted page restores the local home structure: site header with logo and
+  // nav, wide main, and the four service cards in the home grid.
+  assert.ok(userHtml.includes('<link rel="icon" href="/icon.png" type="image/png" />'));
+  assert.ok(userHtml.includes('<body class="blog-body">'));
+  assert.ok(userHtml.includes('class="site-header"'));
+  assert.ok(userHtml.includes('class="site-logo" src="/icon.png"'));
+  assert.ok(userHtml.includes('class="site-nav"'));
+  assert.ok(userHtml.includes('<main class="blog-main blog-main-wide">'));
+  assert.ok(userHtml.includes('class="service-grid"'));
+  for (const sectionClass of ["papers-section", "github-section", "bluesky-section", "stackoverflow-section"]) {
+    assert.ok(userHtml.includes(`section class="${sectionClass}"`), `missing ${sectionClass}`);
+  }
+
+  // Every hosted id the user script wires keeps working.
+  const hostedIds = [
+    "sign-out",
+    "github-sign-in",
+    "github-device",
+    "github-verification-link",
+    "github-user-code",
+    "github-device-status",
+    "github-message",
+    "github-profile",
+    "github-login",
+    "github-repos",
+    "stackoverflow-sign-in",
+    "stackoverflow-message",
+    "stackoverflow-search",
+    "stackoverflow-search-form",
+    "stackoverflow-query",
+    "stackoverflow-search-status",
+    "stackoverflow-results",
+  ];
+  for (const id of hostedIds) {
+    assert.ok(userHtml.includes(`id="${id}"`), `missing id: ${id}`);
+  }
+
+  // Papers and Bluesky have no hosted endpoints: they stay as styled cards with
+  // honest static text, no fake data and no interactive controls.
+  const papersSection = userHtml.slice(
+    userHtml.indexOf('class="papers-section"'),
+    userHtml.indexOf('class="github-section"'),
+  );
+  const blueskySection = userHtml.slice(
+    userHtml.indexOf('class="bluesky-section"'),
+    userHtml.indexOf('class="stackoverflow-section"'),
+  );
+  for (const staticSection of [papersSection, blueskySection]) {
+    assert.ok(staticSection.includes('class="hint"'), "static card must carry a hint");
+    assert.match(staticSection, /local demo/);
+    assert.equal(staticSection.includes("<button"), false, "static card must not add controls");
+  }
+
+  // The shared home skin (Satin Console grid skin) is untouched and still drives
+  // the hosted page through the shared classes.
+  assert.ok(stylesCss.includes(".blog-main-wide"));
+  assert.ok(stylesCss.includes(".service-grid"));
+  assert.ok(stylesCss.includes("body:has(.blog-main-wide > .service-grid)"));
+  // Hosted additions must not shrink the wide home layout again.
+  assert.equal(userCss.includes("max-width: 60rem"), false);
 
   // Tokens stay in browser sessionStorage; every API call targets same-origin /api/user/*.
   assert.ok(userJs.includes("sessionStorage"));

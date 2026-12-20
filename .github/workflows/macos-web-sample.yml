@@ -1,60 +1,74 @@
-name: macOS web sample
+name: Standalone web sample
 
 on:
   workflow_dispatch:
-    inputs:
-      release_tag:
-        description: "Release tag to upload the macOS zip assets to (optional)"
-        required: false
-        type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-macos-web-sample:
+  build-web-sample:
     strategy:
       fail-fast: false
       matrix:
         include:
-          # macos-15 is Apple Silicon (arm64); macos-15-intel is x86_64.
-          # Node SEA crashes at startup on macOS x64 (dyld: unsupported
-          # thread-local, larger than 4GB; nodejs/node#62893, #59553), so the
-          # Intel job packages the web sample as a bundled Node runtime folder
-          # (node-runtime + server.cjs + launchers) instead of a SEA exe; the
-          # build scripts pick that automatically on darwin/x64.
           - runner: macos-15
-            node: "24"
+            arch: arm64
+            zip: MCP-Multipass-WebSample-macOS-arm64.zip
+            artifact: web-sample-macos-arm64
+          # Node SEA crashes at startup on macOS x64 (nodejs/node#62893).
+          # The build scripts automatically bundle the Node runtime instead.
           - runner: macos-15-intel
-            node: "24"
+            arch: x64
+            zip: MCP-Multipass-WebSample-macOS-x64.zip
+            artifact: web-sample-macos-x64
+          - runner: windows-2022
+            arch: x64
+            zip: MCP-Multipass-WebSample-Win64.zip
+            artifact: web-sample-windows-x64
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    env:
+      WEB_SAMPLE_ZIP: ${{ matrix.zip }}
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
+          node-version: "24"
+          architecture: ${{ matrix.arch }}
+
+      - name: Check macOS launcher output
+        run: node --test scripts/standalone-web-sample/test/launcher.test.mjs
 
       - name: Install build dependencies
+        shell: bash
         run: |
-          cd scripts/standalone-mcp-server && npm ci
-          cd ../standalone-web-sample && npm ci
+          npm ci --prefix scripts/standalone-mcp-server
+          npm ci --prefix scripts/standalone-web-sample
 
-      - name: Build standalone macOS web sample
+      - name: Build standalone web sample
         run: node scripts/standalone-web-sample/build.mjs
 
-      - name: Smoke test
-        run: node scripts/standalone-web-sample/smoke.mjs dist/web-sample/WebSample
+      - name: Smoke test extracted macOS zip
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          sample_dir=$(mktemp -d "$RUNNER_TEMP/web-sample.XXXXXX")
+          unzip -q "dist/$WEB_SAMPLE_ZIP" -d "$sample_dir"
+          node scripts/standalone-web-sample/smoke.mjs "$sample_dir/WebSample.command"
+
+      - name: Smoke test extracted Windows zip
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $sampleDir = Join-Path $env:RUNNER_TEMP ("web-sample-" + [guid]::NewGuid().ToString())
+          Expand-Archive -LiteralPath "dist/$env:WEB_SAMPLE_ZIP" -DestinationPath $sampleDir
+          node scripts/standalone-web-sample/smoke.mjs (Join-Path $sampleDir 'WebSample.exe')
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: web-sample-macos-${{ matrix.runner }}
-          path: dist/MCP-Multipass-WebSample-macOS-*.zip
-
-      - name: Attach to release
-        if: ${{ inputs.release_tag != '' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
-        run: gh release upload "$RELEASE_TAG" dist/MCP-Multipass-WebSample-macOS-*.zip --clobber
+          name: ${{ matrix.artifact }}
+          path: dist/${{ matrix.zip }}
+          if-no-files-found: error

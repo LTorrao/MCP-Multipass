@@ -98,28 +98,24 @@ function embedPublicAssetsPlugin(assets) {
   };
 }
 
-const MAC_LAUNCHER_TEXT = [
+export const MAC_LAUNCHER_TEXT = [
   "#!/bin/bash",
   'cd "$(dirname "$0")" || exit 1',
-  "# Remove the download quarantine flag so macOS does not block this unsigned build on first launch.",
-  "xattr -dr com.apple.quarantine . >/dev/null 2>&1 || true",
-  "chmod +x ./WebSample >/dev/null 2>&1 || true",
-  'exec ./WebSample "$@"',
+  'exec ./WebSample --open "$@"',
   "",
 ].join("\n");
 
-const README_TEXT = `MCP Multipass — TypeScript web sample (${isWindows ? "Win64" : "macOS"})
+const README_TEXT = `MCP Multipass — TypeScript web sample (${isWindows ? "Win64" : "macOS preview"})
 ================================================
 
-Double-click ${isWindows ? "WebSample.exe" : "WebSample.command"}. It starts the blog locally and opens your browser.
-${isWindows ? "" : "- macOS first launch: the launcher clears the download quarantine itself; if Finder still warns, right-click WebSample.command and choose Open once."}
+${isWindows ? "Double-click WebSample.exe to start the blog locally and open your browser." : "This macOS preview is not notarized. Double-click WebSample.command to start the blog locally and open your browser if macOS allows it to run. Gatekeeper may block the download."}
 
 - No Node.js, npm, or environment variables are required.
 - The site is served at http://127.0.0.1:8800 (if that port is busy, the next free port is used).
 - No local server is started: the home page shows four MCP-loaded boxes in one row — top 3 Hugging Face papers over MCP (https://huggingface.co/mcp, anonymous), GitHub repositories, Bluesky trending topics and Stack Overflow activity — and the Integrations page connects GitHub, Notion, Hugging Face, Bluesky, Stack Overflow, or any compatible MCP server by URL.
 - The home page's "Your GitHub repositories" box (sign in / sign out; lists your 10 most recently pushed repositories over MCP) signs in with the GitHub OAuth device flow using a public client id: open https://github.com/login/device and enter the code shown on the sign-in page. No client secret is required; set GITHUB_CLIENT_ID in the environment to override the public client id.
 - The Bluesky home box reads anonymously (no sign-in); the Stack Overflow home box signs in from the page itself. BLUESKY_MCP_URL and STACKOVERFLOW_MCP_URL override their hosted endpoints. Gmail, Mastodon and Notion add no box to the home page; they are connected from the Integrations page.
-- Optional: set WEB_SAMPLE_START_LOCAL_SERVERS=1 in the environment to auto-start the bundled local MCP server (McpServer\\mcp-server.exe) for the offline blog feed, Gmail and Mastodon examples.
+- Optional: set WEB_SAMPLE_START_LOCAL_SERVERS=1 in the environment to auto-start the bundled local MCP server (${isWindows ? "McpServer\\mcp-server.exe" : "McpServer/mcp-server"}) for the offline blog feed, Gmail and Mastodon examples.
 - Pass --no-open to skip opening the browser (the URL is printed in the console).
 ${useSea ? "" : "\n- macOS Intel package layout: WebSample and WebSample.command launchers, the server bundle (server.cjs), the bundled Node runtime (node-runtime) and the optional bundled local MCP server (McpServer/)."}
 

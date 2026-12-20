@@ -182,3 +182,10 @@ The TypeScript web sample's GitHub sign-in now uses the GitHub OAuth **device fl
 - Added `examples/unreal-sample/Config/DefaultGameUserSettings.ini` so the sample starts in a 1280x720 window (`FullscreenMode=2`, `LastConfirmedFullscreenMode=2`, `PreferredFullscreenMode=2`). Documented windowed mode in `examples/unreal-sample/README.md` (`-windowed -ResX=1280 -ResY=720`, Alt+Enter/F11, `r.SetRes 1280x720w`, saved-override precedence).
 - `scripts/standalone-windows-samples/build.mjs`: `Start-UnrealSample.bat` and `Start-All-Samples.bat` now launch `UnrealSample.exe` with `-windowed -ResX=1280 -ResY=720`.
 - Rebuilt the Windows release artifacts: `RunUAT.bat BuildCookRun` Win64 Shipping exit 0 (141 s); the archive manifest lists `UnrealSample/Config/DefaultGameUserSettings.ini`. New sizes: `dist/MCP-Multipass-UnrealSample-Win64.zip` 415,571,782 B (`*.pdb` excluded, `McpServer/mcp-server.exe` included); `dist/MCP-Multipass-WebSample-Win64.zip` 70,794,233 B; `dist/MCP-Multipass-WpfRepos-Win64.zip` 57,215,826 B; `dist/MCP-Multipass-Windows-Samples.zip` 543,586,862 B. Publishing the release assets remains an owner decision.
+
+## 2026-12-20 — Unreal sample frees the mouse in windowed play
+
+- `examples/unreal-sample/Config/DefaultInput.ini`: `DefaultViewportMouseLockMode=LockOnCapture` -> `LockInFullscreen`, so the cursor is no longer confined to the game window while windowed.
+- `McpNewsFeedHUD` (`Source/UnrealSample/McpNewsFeedHUD.{h,cpp}`): `Tab` toggles between mouse-look capture (`FInputModeGameOnly`, cursor hidden) and a free cursor (`FInputModeGameAndUI` with `SetHideCursorDuringCapture(false)` and `EMouseLockMode::DoNotLock`, cursor shown); the bottom HUD hint shows `TAB: free mouse` / `TAB: capture mouse`.
+- `examples/unreal-sample/README.md`: documented the Tab toggle and the `LockInFullscreen` default.
+- Verification: `RunUAT.bat BuildCookRun` Win64 Shipping exit 0 (0 errors, 0 warnings); `dist/MCP-Multipass-UnrealSample-Win64.zip` (415,571,563 B, `*.pdb` excluded) and `dist/MCP-Multipass-Windows-Samples.zip` (543,586,643 B) rebuilt.

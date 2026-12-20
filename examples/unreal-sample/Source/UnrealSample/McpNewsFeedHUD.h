@@ -13,6 +13,7 @@
  *   Backspace         - go back to the feed list
  *   R                 - refresh the feed (posts_list or the repository listing tool)
  *   Space / G         - sign in with GitHub / sign out (toggles the HUD button)
+ *   Tab               - release / recapture the mouse cursor (windowed play)
  * Key state is polled from the owning player controller so the HUD works without input assets.
  */
 UCLASS()
@@ -33,4 +34,6 @@ private:
 	bool bWasBack = false;
 	bool bWasRefresh = false;
 	bool bWasSignIn = false;
+	bool bWasTab = false;
+	bool bMouseReleased = false;
 };

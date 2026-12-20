@@ -132,6 +132,23 @@ void AMcpNewsFeedHUD::DrawHUD()
 		const bool bBack = PC->IsInputKeyDown(EKeys::BackSpace);
 		const bool bRefresh = PC->IsInputKeyDown(EKeys::R);
 		const bool bSignIn = PC->IsInputKeyDown(EKeys::SpaceBar) || PC->IsInputKeyDown(EKeys::G);
+		const bool bTab = PC->IsInputKeyDown(EKeys::Tab);
+		if (bTab && !bWasTab)
+		{
+			// Toggle between mouse-look capture and a free cursor so windowed players
+			// can move the mouse out of the game window or click other apps.
+			bMouseReleased = !bMouseReleased;
+			if (bMouseReleased)
+			{
+				PC->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false).SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock));
+				PC->bShowMouseCursor = true;
+			}
+			else
+			{
+				PC->SetInputMode(FInputModeGameOnly());
+				PC->bShowMouseCursor = false;
+			}
+		}
 		if (Feed)
 		{
 			if (bSignIn && !bWasSignIn && !Feed->IsBusy())
@@ -179,6 +196,7 @@ void AMcpNewsFeedHUD::DrawHUD()
 		bWasBack = bBack;
 		bWasRefresh = bRefresh;
 		bWasSignIn = bSignIn;
+		bWasTab = bTab;
 	}
 
 	DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.55f), 24.0f, 24.0f, Canvas->SizeX - 48.0f, Canvas->SizeY - 48.0f);
@@ -342,5 +360,5 @@ void AMcpNewsFeedHUD::DrawHUD()
 
 	Y = FMath::Min(Y + 6.0f, ListBottom);
 	const FString SignInHint = Feed->IsSignedIn() ? TEXT("SPACE: log out") : TEXT("SPACE: log in");
-	DrawText(FString::Printf(TEXT("PageUp / PageDown: select    Enter: open repository    R: refresh    %s    (%d shown of %d)"), *SignInHint, Last - First, Feed->GetPostCount()), FLinearColor(0.6f, 0.65f, 0.7f), X, Y, nullptr, 1.6f);
+	DrawText(FString::Printf(TEXT("PageUp / PageDown: select    Enter: open repository    R: refresh    %s    %s    (%d shown of %d)"), *SignInHint, bMouseReleased ? TEXT("TAB: capture mouse") : TEXT("TAB: free mouse"), Last - First, Feed->GetPostCount()), FLinearColor(0.6f, 0.65f, 0.7f), X, Y, nullptr, 1.6f);
 }

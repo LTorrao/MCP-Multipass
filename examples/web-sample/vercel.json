@@ -16,6 +16,5 @@
       "source": "/api/user/:path*",
       "destination": "/api/user/[...path]"
     }
-  ],
-  "buildCommand": "npm run build:vercel"
+  ]
 }
